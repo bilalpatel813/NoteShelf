@@ -2,11 +2,12 @@
 
 The repo does not contain the generated `android/` and `windows/` runner folders.
 `tool/setup_platforms.sh` (and CI) generate them with `flutter create` and apply the SAF plugin.
+The script is safe to re-run: it skips platform folders that already exist, only writes `MainActivity.kt` if it does not already register `SafPlugin`, and never regenerates over your files. Generated folders are gitignored by convention; do not commit `android/key.properties` or keystores.
 
 ## Build locally
 Android APK (Flutter + JDK 17 + Android SDK):
 ```
-./tool/setup_platforms.sh
+./tool/setup_platforms.sh          # Android; pass `android,windows` for both
 flutter pub get
 flutter build apk --release      # build/app/outputs/flutter-apk/app-release.apk
 ```
