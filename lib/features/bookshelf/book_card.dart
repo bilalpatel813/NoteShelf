@@ -37,6 +37,10 @@ String formatLastOpened(DateTime? d, [DateTime? now]) {
   return 'Opened ${d.day} ${_months[d.month - 1]} ${d.year}';
 }
 
+/// Hero tag of a book's cover on the shelf. Derived only from the book id, so
+/// it is stable across rebuilds, sorting and filtering, and unique per book.
+String bookCoverHeroTag(String bookId) => 'book-cover:$bookId';
+
 /// A book standing on the shelf: cover, hover actions, selection badge and a
 /// label (title, subject, pages, last opened) printed on the shelf front.
 ///
@@ -158,7 +162,9 @@ class _BookCardState extends State<BookCard> {
                   child: AnimatedScale(
                     scale: _pressed ? 0.98 : (showHover ? 1.04 : 1),
                     alignment: Alignment.bottomCenter,
-                    duration: const Duration(milliseconds: 140),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 140),
                     child: Stack(
                       fit: StackFit.expand,
                       clipBehavior: Clip.none,
@@ -235,7 +241,13 @@ class _BookCardState extends State<BookCard> {
                           right: pageEdge,
                           bottom: pageEdge,
                           child: ExcludeSemantics(
-                            child: BookCoverView(book: book, width: faceWidth),
+                            child: Hero(
+                              tag: bookCoverHeroTag(book.id),
+                              child: BookCoverView(
+                                book: book,
+                                width: faceWidth,
+                              ),
+                            ),
                           ),
                         ),
                         if (widget.selected || _focused)

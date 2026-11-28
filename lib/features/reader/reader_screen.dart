@@ -17,6 +17,7 @@ import '../../core/models/book.dart';
 import '../../data/storage/book_store.dart';
 import '../../data/storage/t2_actions.dart'
     show bookStoreProvider, describeStorageError;
+import '../bookshelf/book_open_transition.dart';
 import 'reader_controller.dart';
 import 'reader_models.dart';
 import 'animation/page_turn_animator.dart';
@@ -55,32 +56,15 @@ class BookStoreReaderStorage implements ReaderStorage {
 }
 
 /// For `T2Actions(ref, openBook: openReader(ref))` in main.dart.
-Future<void> Function(BuildContext, Book) openReader(Ref ref) =>
-    (context, book) {
-      final storage = BookStoreReaderStorage(ref.read(bookStoreProvider));
-      return Navigator.of(context).push<void>(
-        PageRouteBuilder<void>(
-          transitionDuration: const Duration(milliseconds: 240),
-          reverseTransitionDuration: const Duration(milliseconds: 180),
-          pageBuilder: (_, __, ___) =>
-              ReaderScreen(book: book, storage: storage),
-          transitionsBuilder: (context, animation, _, child) {
-            if (MediaQuery.disableAnimationsOf(context)) return child;
-            final curved = CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOut,
-            );
-            return FadeTransition(
-              opacity: curved,
-              child: ScaleTransition(
-                scale: Tween(begin: 0.98, end: 1.0).animate(curved),
-                child: child,
-              ),
-            );
-          },
-        ),
-      );
-    };
+///
+/// Navigation, the cover-to-reader transition, reduced motion and the
+/// "only one reader at a time" guard live in `book_open_transition.dart`.
+Future<void> Function(BuildContext, Book) openReader(Ref ref) => bookOpener(
+      readerBuilder: (book) => ReaderScreen(
+        book: book,
+        storage: BookStoreReaderStorage(ref.read(bookStoreProvider)),
+      ),
+    );
 
 // =============================================================================
 // Embeddable body
