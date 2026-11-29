@@ -171,6 +171,41 @@ class SafBackend implements StorageBackend {
     bool overwrite = false,
   }) async {
     validateEntryName(name);
+    if (overwrite && bytes.isNotEmpty) {
+      // SAF providers overwrite in place (truncate, then write), so an
+      // interruption could leave a half-written page. Keep a complete copy
+      // first: if the in-place write is interrupted, `<name>.bntmp` still
+      // holds the full new text and the integrity checker offers to recover
+      // it. Skipped when the file does not exist yet (nothing to protect).
+      final existing = await stat(folderRef, name);
+      if (existing != null) {
+        final tmp = '$name.bntmp';
+        await _call(
+            'writeBytes',
+            {
+              'ref': folderRef,
+              'name': tmp,
+              'bytes': bytes,
+              'overwrite': true,
+            },
+            folderRef);
+        final raw = await _call(
+            'writeBytes',
+            {
+              'ref': folderRef,
+              'name': name,
+              'bytes': bytes,
+              'overwrite': true,
+            },
+            folderRef);
+        try {
+          await _call('delete', {'ref': folderRef, 'name': tmp}, folderRef);
+        } on StorageException {
+          // a leftover identical copy is reported (and removed) by the checker
+        }
+        return _entry(raw);
+      }
+    }
     final raw = await _call(
         'writeBytes',
         {

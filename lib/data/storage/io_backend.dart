@@ -15,6 +15,15 @@ class IoBackend implements StorageBackend {
   /// Maps dart:io failures to [StorageException]. Public so tests can use it.
   static StorageException mapError(Object e, String ref) {
     if (e is StorageException) return e;
+    if (e is ArgumentError || e is FormatException) {
+      // e.g. a path containing NUL, or otherwise unusable for the platform
+      return StorageException(
+        StorageErrorKind.invalidName,
+        'Invalid path',
+        ref: ref,
+        cause: e,
+      );
+    }
     if (e is PathNotFoundException) {
       return StorageException(
         StorageErrorKind.notFound,
@@ -251,28 +260,37 @@ class IoBackend implements StorageBackend {
         );
       });
 
-  /// File.rename replaces an existing file. On Windows antivirus/indexers can
-  /// hold the target briefly, so retry a few times.
-  Future<void> _replace(File tmp, String path) async {
+  /// Windows: antivirus, search indexers and sync clients hold files open for
+  /// a moment (sharing/lock violation, or access denied while a delete is
+  /// pending). Retry a few times with a short back-off. Other platforms and
+  /// other errors fail immediately.
+  static Future<T> retryLocked<T>(
+    Future<T> Function() op, {
+    bool? windows,
+    Duration step = const Duration(milliseconds: 60),
+  }) async {
+    final win = windows ?? Platform.isWindows;
     for (var attempt = 0;; attempt++) {
       try {
-        await tmp.rename(path);
-        return;
+        return await op();
       } on FileSystemException catch (e) {
         final code = e.osError?.errorCode;
-        final retryable =
-            Platform.isWindows && (code == 5 || code == 32 || code == 33);
+        final retryable = win && (code == 5 || code == 32 || code == 33);
         if (!retryable || attempt >= 4) rethrow;
-        await Future<void>.delayed(Duration(milliseconds: 60 * (attempt + 1)));
+        await Future<void>.delayed(step * (attempt + 1));
       }
     }
   }
+
+  /// File.rename replaces an existing file.
+  Future<void> _replace(File tmp, String path) =>
+      retryLocked(() => tmp.rename(path));
 
   @override
   Future<void> delete(String folderRef, String name) =>
       _guard(folderRef, () async {
         validateEntryName(name);
-        await File(p.join(folderRef, name)).delete();
+        await retryLocked(() => File(p.join(folderRef, name)).delete());
       });
 
   @override
@@ -294,7 +312,7 @@ class IoBackend implements StorageBackend {
             );
           }
         }
-        await File(src).rename(dst);
+        await retryLocked(() => File(src).rename(dst));
       });
 
   @override
@@ -332,12 +350,12 @@ class IoBackend implements StorageBackend {
             ref: dst,
           );
         }
-        await Directory(folderRef).rename(dst);
+        await retryLocked(() => Directory(folderRef).rename(dst));
       });
 
   @override
   Future<void> deleteFolder(String folderRef) => _guard(folderRef, () async {
-        await Directory(folderRef).delete(recursive: true);
+        await retryLocked(() => Directory(folderRef).delete(recursive: true));
       });
 
   @override

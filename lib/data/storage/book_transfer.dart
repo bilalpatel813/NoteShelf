@@ -178,20 +178,23 @@ class BookTransfer {
 
     final desired =
         rootDir.isNotEmpty ? rootDir.last : (fallbackName ?? 'Imported book');
-    final made = await store.createInternalFolder(desired);
+    // Phase 3: fill a hidden staging folder first and only move it into the
+    // library once every file is written. A crash can no longer leave a
+    // half-imported book that the next scan would adopt.
+    final staging = await store.createStagingFolder();
     try {
       for (final e in selected) {
         final data = Uint8List.fromList(e.file.content as List<int>);
         await _backend.writeBytes(
-          made.ref,
+          staging,
           e.name,
           data,
         ); // exclusive: duplicates fail
       }
-      return await store.adoptInternalFolder(made.name);
-    } catch (_) {
-      await store.discardInternalFolder(made.name);
-      rethrow;
+      return (await store.commitStagedFolder(staging, desired)).book;
+    } finally {
+      // After a successful commit the folder has moved: discard ignores that.
+      await store.discardStagingFolder(staging);
     }
   }
 

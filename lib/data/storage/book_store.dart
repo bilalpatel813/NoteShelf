@@ -31,10 +31,19 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/contracts/contracts.dart' show NewBookRequest;
 import '../../core/models/book.dart';
+import 'integrity_models.dart';
+import 'metadata_schema.dart';
+import 'recovery_log.dart';
 import 'storage_backend.dart';
+
+part 'book_store_repair.dart';
+part 'book_store_staging.dart';
+part 'book_store_trash.dart';
 
 const metaFileName = 'booknotes.json';
 const _registryFile = 'library.json';
+const _recoveryLogFile = 'recovery-log.json';
+const _stagingPrefix = '.restore-';
 const _trashRetention = Duration(days: 30);
 const _imageExts = {'.png', '.jpg', '.jpeg', '.webp', '.gif'};
 
@@ -299,6 +308,79 @@ class BookExportSnapshot {
   final List<String> fileNames;
 }
 
+/// Read-only description of one registered book (see [BookStore.locations]).
+class BookLocation {
+  const BookLocation({
+    required this.book,
+    required this.ref,
+    required this.linked,
+    required this.access,
+    this.internalName,
+    this.coverName,
+  });
+
+  final Book book;
+  final String ref;
+  final bool linked;
+  final String? internalName;
+  final String? coverName;
+  final BookAccess access;
+}
+
+class LinkedBookStatus {
+  const LinkedBookStatus({
+    required this.book,
+    required this.ref,
+    required this.access,
+    this.folderName,
+    this.message,
+  });
+
+  final Book book;
+  final String ref;
+  final String? folderName;
+  final BookAccess access;
+
+  /// Backend message when the folder is not available.
+  final String? message;
+  bool get available => access == BookAccess.ok;
+}
+
+enum RelinkVerdict {
+  sameBook,
+  probablySameBook,
+  differentBook,
+  notABook,
+  alreadyLinked,
+  inaccessible,
+}
+
+class RelinkCheck {
+  const RelinkCheck(
+    this.verdict,
+    this.message, {
+    this.matchedPages,
+    this.totalPages,
+    this.error,
+  });
+
+  final RelinkVerdict verdict;
+  final String message;
+  final int? matchedPages;
+  final int? totalPages;
+  final StorageException? error;
+
+  bool get canProceed => verdict == RelinkVerdict.sameBook;
+  bool get needsConfirmation => verdict == RelinkVerdict.probablySameBook;
+}
+
+/// Thrown by [BookStore.relinkBook] when the folder looks right but cannot be
+/// verified; callers ask the user and retry with `confirmUnverified: true`.
+class RelinkNeedsConfirmation extends StorageException {
+  const RelinkNeedsConfirmation(String message, {String? ref})
+      : super(StorageErrorKind.invalidData, message, ref: ref);
+}
+
 // ===========================================================================
 // Internals
 // ===========================================================================
@@ -347,6 +429,14 @@ class _Entry {
   DateTime? createdAt;
   BookAccess access = BookAccess.ok;
 
+  /// Phase 3: the metadata on disk was written by a newer NoteShelf. It is
+  /// read but never rewritten, so unknown fields cannot be lost.
+  bool metaNewer = false;
+  int metaVersion = currentMetaSchema;
+
+  /// Top-level metadata keys this build does not know; written back as-is.
+  Map<String, Object?> extraMeta = const {};
+
   String get ref => book.folderRef;
 }
 
@@ -385,6 +475,8 @@ class BookStore {
   final _entries = <_Entry>[];
   final _known = <String, int?>{}; // pageId -> mtime (ms) we last read/wrote
   final _changes = StreamController<List<Book>>.broadcast();
+  final _recovery = <RecoveryEvent>[];
+  var _recoveryDirty = false;
   late final Future<void> _ready;
 
   String get booksRoot => p.join(libraryRoot, 'Books');
@@ -405,8 +497,11 @@ class BookStore {
     await _ensureDir(booksRoot);
     await _ensureDir(trashRoot);
     await _ensureDir(coverCacheRoot);
+    await _loadRecoveryLog();
+    await _cleanStaging();
     await _loadRegistry();
     await _scanInternal();
+    await _flushRecoveryLog();
   }
 
   Future<void> _ensureDir(String path) async {
@@ -458,7 +553,30 @@ class BookStore {
       j = Map<String, Object?>.from(jsonDecode(decodeText(bytes)) as Map);
     } catch (_) {
       await _backupCorrupt(libraryRoot, _registryFile, bytes);
+      _note(
+        RecoveryKind.registryRebuilt,
+        'library.json was unreadable; a copy was kept and internal books '
+        'were re-discovered from their folders.',
+      );
       return; // _scanInternal re-adopts the internal books
+    }
+    final regVersion = j['version'];
+    if (regVersion is num && regVersion > 1) {
+      // Written by a newer app. Keep a copy before we ever rewrite it.
+      try {
+        await backend.writeBytes(
+          libraryRoot,
+          '$_registryFile.newer-v${regVersion.toInt()}.bak',
+          bytes,
+        );
+      } on StorageException {
+        // already backed up, or read-only: nothing more to do
+      }
+      _note(
+        RecoveryKind.registryNewerVersion,
+        'library.json was written by a newer version (v${regVersion.toInt()}); '
+        'a copy was kept.',
+      );
     }
     final list = j['books'];
     if (list is! List) return;
@@ -572,7 +690,8 @@ class BookStore {
         _ => BookAccess.error,
       };
 
-  Future<void> _purgeTrash() async {
+  Future<int> _purgeTrash() async {
+    var purged = 0;
     final items = await backend.list(trashRoot);
     for (final d in items) {
       if (!d.isDirectory) continue;
@@ -582,11 +701,13 @@ class BookStore {
       if (_now().difference(at) > _trashRetention) {
         try {
           await backend.deleteFolder(d.ref);
+          purged++;
         } on StorageException {
           continue;
         }
       }
     }
+    return purged;
   }
 
   // ------------------------------------------------------------ book list
@@ -639,6 +760,136 @@ class BookStore {
           e.access = _accessFor(x);
         }
         return e.access;
+      });
+
+  // ------------------------------------------------------------ recovery log
+
+  /// Most recent recovery/repair events (oldest first).
+  List<RecoveryEvent> get recoveryEvents => List.unmodifiable(_recovery);
+
+  void _note(RecoveryKind kind, String message, {_Entry? entry}) {
+    _recovery.add(
+      RecoveryEvent(
+        time: _now(),
+        kind: kind,
+        message: message,
+        bookId: entry?.book.id,
+        bookTitle: entry?.book.title,
+      ),
+    );
+    if (_recovery.length > maxRecoveryEvents) {
+      _recovery.removeRange(0, _recovery.length - maxRecoveryEvents);
+    }
+    _recoveryDirty = true;
+  }
+
+  Future<void> _loadRecoveryLog() async {
+    try {
+      final bytes = await backend.readBytes(libraryRoot, _recoveryLogFile);
+      final j = jsonDecode(decodeText(bytes));
+      final list = j is Map ? j['events'] : null;
+      if (list is List) {
+        for (final r in list) {
+          final ev = RecoveryEvent.tryFromJson(r);
+          if (ev != null) _recovery.add(ev);
+        }
+      }
+    } on StorageException {
+      // no log yet, or unreadable: it is advisory only
+    } on FormatException {
+      // damaged log: start a new one
+    }
+  }
+
+  /// Best effort: a failing log write never fails a user operation.
+  Future<void> _flushRecoveryLog() async {
+    if (!_recoveryDirty) return;
+    _recoveryDirty = false;
+    try {
+      await backend.writeBytes(
+        libraryRoot,
+        _recoveryLogFile,
+        _encodeJson({
+          'version': 1,
+          'events': [for (final ev in _recovery) ev.toJson()],
+        }),
+        overwrite: true,
+      );
+    } on StorageException {
+      _recoveryDirty = true;
+    }
+  }
+
+  /// Removes unfinished restore/import staging folders left by a crash. They
+  /// are hidden (dot-prefixed), so they were never adopted as books.
+  Future<void> _cleanStaging() async {
+    try {
+      for (final d in await backend.list(booksRoot)) {
+        if (d.isDirectory && d.name.startsWith(_stagingPrefix)) {
+          try {
+            await backend.deleteFolder(d.ref);
+            _note(
+              RecoveryKind.stagingCleaned,
+              'Removed an unfinished import/restore staging folder '
+              '("${d.name}"). No book was affected.',
+            );
+          } on StorageException {
+            // try again next start
+          }
+        }
+      }
+    } on StorageException {
+      // Books/ unreadable: _init surfaces that elsewhere
+    }
+  }
+
+  // ------------------------------------------------------------ inspection
+
+  /// Read-only view of every registered book, for the integrity checker and
+  /// backup. Does not touch the disk.
+  Future<List<BookLocation>> locations() => _lock.run(() async {
+        return [
+          for (final e in _entries)
+            BookLocation(
+              book: e.book,
+              ref: e.ref,
+              linked: e.linked,
+              internalName: e.internalName,
+              coverName: e.coverName,
+              access: e.access,
+            ),
+        ];
+      });
+
+  /// Re-checks every linked book's folder and reports why it is unavailable.
+  Future<List<LinkedBookStatus>> linkedBookStatuses() => _lock.run(() async {
+        final out = <LinkedBookStatus>[];
+        for (final e in _entries.where((x) => x.linked)) {
+          String? message;
+          try {
+            await backend.checkAccess(e.ref, write: true);
+            e.access = BookAccess.ok;
+          } on StorageException catch (x) {
+            e.access = _accessFor(x);
+            message = x.message;
+          }
+          String? folder;
+          try {
+            folder = await backend.displayName(e.ref);
+          } catch (_) {
+            folder = null;
+          }
+          out.add(
+            LinkedBookStatus(
+              book: e.book,
+              ref: e.ref,
+              folderName: folder,
+              access: e.access,
+              message: message,
+            ),
+          );
+        }
+        return out;
       });
 
   // ------------------------------------------------------------ metadata
@@ -702,20 +953,69 @@ class BookStore {
   /// (re)written (missing, corrupt, or repaired).
   Future<bool> _readMeta(_Entry e, Map<String, StorageEntry> files) async {
     e.metaLoaded = true;
+    e.metaNewer = false;
+    e.metaVersion = currentMetaSchema;
+    e.extraMeta = const {};
     if (!files.containsKey(metaFileName)) {
       e.pages = [];
       return true;
     }
     final bytes = await backend.readBytes(e.ref, metaFileName);
-    Map<String, Object?> j;
-    try {
-      j = Map<String, Object?>.from(jsonDecode(decodeText(bytes)) as Map);
-    } catch (_) {
+    final parsed = parseMetaText(decodeText(bytes));
+    if (!parsed.isOk) {
+      // Keep the unreadable file, rebuild from the folder. Title, subject,
+      // cover and design come from the library registry snapshot, page order
+      // and headings from the file names; font settings reset to defaults.
       await _backupCorrupt(e.ref, metaFileName, bytes);
+      _note(
+        RecoveryKind.metadataRebuilt,
+        'booknotes.json was unreadable (${parsed.error}); a copy was kept and '
+        'the page list was rebuilt from the folder.',
+        entry: e,
+      );
       e.pages = [];
       return true;
     }
+    var j = parsed.map!;
     var dirty = j['id'] != e.book.id;
+
+    final version = metaSchemaOf(j);
+    if (version > currentMetaSchema) {
+      // Never rewrite a newer file: we would drop fields we cannot see.
+      e.metaNewer = true;
+      e.metaVersion = version;
+      _note(
+        RecoveryKind.metadataNewerSchema,
+        'booknotes.json uses schema v$version, newer than this app '
+        '(v$currentMetaSchema). It is opened read-only for structure.',
+        entry: e,
+      );
+    } else if (version < currentMetaSchema) {
+      try {
+        final m = migrateMeta(j);
+        if (await _backupBeforeMigration(e.ref, bytes, version)) {
+          j = m.data;
+          dirty = true;
+          _note(
+            RecoveryKind.metadataMigrated,
+            'Metadata migrated from schema v$version to '
+            'v${m.to}; the original was kept.',
+            entry: e,
+          );
+        }
+      } on MetaMigrationException catch (x) {
+        _note(
+          RecoveryKind.metadataMigrationFailed,
+          'Metadata could not be migrated and was left untouched: '
+          '${x.message}',
+          entry: e,
+        );
+      }
+    }
+    e.extraMeta = {
+      for (final k in j.keys)
+        if (!knownMetaKeys.contains(k)) k: j[k],
+    };
 
     String? str(String k) =>
         j[k] is String && (j[k] as String).trim().isNotEmpty
@@ -800,10 +1100,39 @@ class BookStore {
     return dirty;
   }
 
+  /// Keeps the pre-migration file as `.booknotes.json.v<N>.bak`. True when a
+  /// copy exists afterwards (written now or already there).
+  Future<bool> _backupBeforeMigration(
+    String folder,
+    Uint8List bytes,
+    int version,
+  ) async {
+    try {
+      await backend.writeBytes(folder, '.$metaFileName.v$version.bak', bytes);
+      return true;
+    } on StorageException catch (x) {
+      return x.kind == StorageErrorKind.alreadyExists;
+    }
+  }
+
+  void _requireWritableMeta(_Entry e) {
+    if (e.metaNewer) {
+      throw StorageException(
+        StorageErrorKind.unsupported,
+        '"${e.book.title}" was saved by a newer version of NoteShelf '
+        '(schema v${e.metaVersion}). Update the app to change its structure; '
+        'reading and editing page text still works.',
+        ref: e.ref,
+      );
+    }
+  }
+
   Future<void> _saveMeta(_Entry e) async {
+    _requireWritableMeta(e);
     final b = e.book;
     final json = {
-      'schemaVersion': 1,
+      ...e.extraMeta,
+      'schemaVersion': currentMetaSchema,
       'id': b.id,
       'title': b.title,
       'subject': b.subject,
@@ -840,6 +1169,7 @@ class BookStore {
   Future<void> _afterChange(_Entry e) async {
     e.book = e.book.copyWith(pageCount: e.pages.length);
     await _persistRegistry();
+    await _flushRecoveryLog();
     _emit();
   }
 
@@ -870,15 +1200,30 @@ class BookStore {
 
     final kept = <_Page>[];
     final used = <String>{};
+    final knownBefore = e.pages.length;
     for (final pg in e.pages) {
       // A re-numbering interrupted by a crash leaves the file under its
       // temporary name: find it there.
       final actual = find(pg.fileName) ?? find(_tmpName(pg.id));
       if (actual == null) {
+        _note(
+          RecoveryKind.missingPageReferenceDropped,
+          'Page file "${pg.fileName}" no longer exists; its entry was '
+          'removed from the page list.',
+          entry: e,
+        );
         dirty = true;
         continue;
       }
       if (actual != pg.fileName) {
+        if (_isTmpName(actual)) {
+          _note(
+            RecoveryKind.interruptedRenameRecovered,
+            'Page "${pg.fileName}" was found under its temporary name after '
+            'an interrupted operation and was recovered.',
+            entry: e,
+          );
+        }
         pg.fileName = actual;
         dirty = true;
       }
@@ -899,12 +1244,19 @@ class BookStore {
           heading: parsePageFileName(n).heading,
         ),
       );
+      if (knownBefore > 0) {
+        _note(
+          RecoveryKind.orphanPageAdopted,
+          'File "$n" was not in the page list and was added as a page.',
+          entry: e,
+        );
+      }
       dirty = true;
     }
     e.pages = kept;
     e.stats = files;
 
-    if (dirty) {
+    if (dirty && !e.metaNewer) {
       try {
         await _saveMeta(e);
       } on StorageException {
@@ -912,13 +1264,14 @@ class BookStore {
       }
     }
     e.book = e.book.copyWith(pageCount: e.pages.length);
-    if (e.pages.any((x) => _isTmpName(x.fileName))) {
+    if (!e.metaNewer && e.pages.any((x) => _isTmpName(x.fileName))) {
       try {
         await _normalize(e);
       } on StorageException {
         // will retry on the next structural change
       }
     }
+    await _flushRecoveryLog();
   }
 
   int _width(_Entry e) => e.pages.length.toString().length.clamp(3, 9).toInt();
@@ -1051,6 +1404,7 @@ class BookStore {
   Future<void> updateBook(Book book) => _lock.run(() async {
         final e = _entry(book.id);
         if (!e.metaLoaded) await _sync(e);
+        _requireWritableMeta(e);
         final incoming = book.cover.imagePath;
         if (incoming == null) {
           e.coverName = null;
@@ -1097,6 +1451,7 @@ class BookStore {
       _lock.run(() async {
         final e = _entry(bookId);
         if (!e.metaLoaded) await _sync(e);
+        _requireWritableMeta(e);
         e.fonts = fonts;
         await _commit(e);
       });
@@ -1304,33 +1659,131 @@ class BookStore {
     }
   }
 
+  /// Checks whether [newFolderRef] may replace the folder of linked book
+  /// [bookId]. Read-only: nothing is changed.
+  Future<RelinkCheck> checkRelinkTarget(String bookId, String newFolderRef) =>
+      _lock.run(() async => _checkRelink(_entry(bookId), newFolderRef));
+
+  Future<RelinkCheck> _checkRelink(_Entry e, String newFolderRef) async {
+    if (!e.linked) {
+      throw const StorageException(
+        StorageErrorKind.invalidData,
+        'Only linked books can be reconnected',
+      );
+    }
+    try {
+      await backend.checkAccess(newFolderRef, write: true);
+    } on StorageException catch (x) {
+      return RelinkCheck(RelinkVerdict.inaccessible, x.message, error: x);
+    }
+    final List<StorageEntry> listing;
+    try {
+      listing = await backend.list(newFolderRef);
+    } on StorageException catch (x) {
+      return RelinkCheck(RelinkVerdict.inaccessible, x.message, error: x);
+    }
+    if (!_looksLikeBook(listing)) {
+      return const RelinkCheck(
+        RelinkVerdict.notABook,
+        'No TXT pages found in that folder',
+      );
+    }
+    final clash = _entries
+        .where((o) => o != e && o.linked && _sameRef(o.ref, newFolderRef))
+        .firstOrNull;
+    if (clash != null) {
+      return RelinkCheck(
+        RelinkVerdict.alreadyLinked,
+        '"${clash.book.title}" is already linked to that folder',
+      );
+    }
+    final other = await _peekMetaId(newFolderRef);
+    if (other != null) {
+      return other == e.book.id
+          ? const RelinkCheck(
+              RelinkVerdict.sameBook,
+              'This folder holds the same book',
+            )
+          : const RelinkCheck(
+              RelinkVerdict.differentBook,
+              'That folder belongs to a different book',
+            );
+    }
+    // The folder carries no book id (hand-made or damaged metadata): fall back
+    // to comparing page files with what we last knew about this book.
+    final present = {
+      for (final f in listing)
+        if (!f.isDirectory && isSupportedPageFile(f.name)) f.name.toLowerCase(),
+    };
+    final known = e.pages.map((x) => x.fileName.toLowerCase()).toList();
+    if (known.isEmpty) {
+      return const RelinkCheck(
+        RelinkVerdict.probablySameBook,
+        'This folder has no book id and the app has no page list to compare '
+        'it with, so it cannot be verified.',
+      );
+    }
+    final matched = known.where(present.contains).length;
+    if (matched * 2 >= known.length) {
+      return RelinkCheck(
+        RelinkVerdict.probablySameBook,
+        'This folder has no book id, but $matched of ${known.length} page '
+        'files match.',
+        matchedPages: matched,
+        totalPages: known.length,
+      );
+    }
+    return RelinkCheck(
+      RelinkVerdict.differentBook,
+      'This folder does not look like this book (only $matched of '
+      '${known.length} page files match).',
+      matchedPages: matched,
+      totalPages: known.length,
+    );
+  }
+
   /// Points a linked book at a (re-picked) folder after its permission was
-  /// revoked or the folder moved. The folder must hold the same book.
-  Future<Book> relinkBook(String bookId, String newFolderRef) =>
+  /// revoked or the folder moved or was renamed. The book keeps its id.
+  ///
+  /// A folder holding the same book id is accepted. A folder without an id
+  /// that merely looks similar needs [confirmUnverified]; an unrelated folder
+  /// or one already linked by another book is refused. Nothing in the new or
+  /// the old folder is ever deleted.
+  Future<Book> relinkBook(
+    String bookId,
+    String newFolderRef, {
+    bool confirmUnverified = false,
+  }) =>
       _lock.run(() async {
         final e = _entry(bookId);
-        if (!e.linked) {
-          throw const StorageException(
-            StorageErrorKind.invalidData,
-            'Only linked books can be reconnected',
-          );
-        }
-        await backend.checkAccess(newFolderRef, write: true);
-        final listing = await backend.list(newFolderRef);
-        if (!_looksLikeBook(listing)) {
-          throw StorageException(
-            StorageErrorKind.invalidData,
-            'No TXT pages found in that folder',
-            ref: newFolderRef,
-          );
-        }
-        final other = await _peekMetaId(newFolderRef);
-        if (other != null && other != bookId) {
-          throw StorageException(
-            StorageErrorKind.invalidData,
-            'That folder belongs to a different book',
-            ref: newFolderRef,
-          );
+        final check = await _checkRelink(e, newFolderRef);
+        switch (check.verdict) {
+          case RelinkVerdict.sameBook:
+            break;
+          case RelinkVerdict.probablySameBook:
+            if (!confirmUnverified) {
+              throw RelinkNeedsConfirmation(check.message, ref: newFolderRef);
+            }
+          case RelinkVerdict.inaccessible:
+            throw check.error ??
+                StorageException(
+                  StorageErrorKind.io,
+                  check.message,
+                  ref: newFolderRef,
+                );
+          case RelinkVerdict.alreadyLinked:
+            throw StorageException(
+              StorageErrorKind.alreadyExists,
+              check.message,
+              ref: newFolderRef,
+            );
+          case RelinkVerdict.notABook:
+          case RelinkVerdict.differentBook:
+            throw StorageException(
+              StorageErrorKind.invalidData,
+              check.message,
+              ref: newFolderRef,
+            );
         }
         final oldRef = e.ref;
         e.book = e.book.copyWith(folderRef: newFolderRef);
@@ -1342,6 +1795,11 @@ class BookStore {
           rethrow;
         }
         e.access = BookAccess.ok;
+        _note(
+          RecoveryKind.bookRelinked,
+          'Linked folder was reconnected (${check.message}).',
+          entry: e,
+        );
         await _afterChange(e);
         return e.book;
       });
@@ -1413,6 +1871,7 @@ class BookStore {
       _lock.run(() async {
         final e = _entry(bookId);
         await _sync(e);
+        _requireWritableMeta(e);
         final n = e.pages.length;
         final pos = (atNumber ?? n + 1).clamp(1, n + 1).toInt();
         final h = (heading ?? '').trim();
@@ -1476,6 +1935,7 @@ class BookStore {
   Future<void> deletePage(String bookId, int pageNumber) => _lock.run(() async {
         final e = _entry(bookId);
         await _sync(e);
+        _requireWritableMeta(e);
         if (pageNumber < 1 || pageNumber > e.pages.length) {
           throw const StorageException(
               StorageErrorKind.notFound, 'No such page');
@@ -1498,6 +1958,7 @@ class BookStore {
   Future<void> movePage(String bookId, int from, int to) => _lock.run(() async {
         final e = _entry(bookId);
         await _sync(e);
+        _requireWritableMeta(e);
         final n = e.pages.length;
         if (from < 1 || from > n) {
           throw const StorageException(
@@ -1518,6 +1979,7 @@ class BookStore {
       _lock.run(() async {
         final e = _entry(bookId);
         await _sync(e);
+        _requireWritableMeta(e);
         if (pageNumber < 1 || pageNumber > e.pages.length) {
           throw const StorageException(
               StorageErrorKind.notFound, 'No such page');
@@ -1556,11 +2018,13 @@ class BookStore {
       _lock.run(() async {
         final e = _entry(bookId);
         await _sync(e);
-        try {
-          await _saveMeta(e);
-        } on StorageException catch (x) {
-          if (x.kind != StorageErrorKind.permissionDenied)
-            rethrow; // read-only source is fine
+        if (!e.metaNewer) {
+          try {
+            await _saveMeta(e);
+          } on StorageException catch (x) {
+            if (x.kind != StorageErrorKind.permissionDenied)
+              rethrow; // read-only source is fine
+          }
         }
         final names = <String>[for (final pg in e.pages) pg.fileName];
         if (await backend.stat(e.ref, metaFileName) != null)

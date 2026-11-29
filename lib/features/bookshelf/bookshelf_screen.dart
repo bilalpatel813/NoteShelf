@@ -9,6 +9,7 @@ import '../../core/models/book.dart';
 import '../../core/theme/app_theme.dart';
 import 'book_card.dart';
 import '../../data/storage/t2_actions.dart';
+import '../library/library_tools_screen.dart';
 import '../../data/storage/txt_repositories.dart';
 import 'bookshelf_providers.dart';
 import 'cover_editor.dart';
@@ -373,6 +374,12 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
                   actions.importZip(context);
                 } else if (v == 'import') {
                   actions.importFolder(context);
+                } else if (v == 'tools' && actions is T2Actions) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LibraryToolsScreen(),
+                    ),
+                  );
                 }
               },
               itemBuilder: (_) => [
@@ -383,6 +390,11 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
                   ),
                 if (actions is T2Actions)
                   const PopupMenuItem(value: 'zip', child: Text('Import ZIP')),
+                if (actions is T2Actions)
+                  const PopupMenuItem(
+                    value: 'tools',
+                    child: Text('Library tools'),
+                  ),
               ],
             ),
           IconButton(
