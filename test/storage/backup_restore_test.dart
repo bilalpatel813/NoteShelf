@@ -7,6 +7,7 @@ import 'package:archive/archive.dart';
 import 'package:booknotes/core/contracts/contracts.dart';
 import 'package:booknotes/core/models/book.dart';
 import 'package:booknotes/data/storage/book_store.dart';
+import 'package:booknotes/data/storage/integrity_models.dart';
 import 'package:booknotes/data/storage/io_backend.dart';
 import 'package:booknotes/data/storage/library_backup.dart';
 import 'package:booknotes/data/storage/library_integrity.dart';
