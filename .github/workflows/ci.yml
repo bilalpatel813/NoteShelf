@@ -25,10 +25,13 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: "3.50.1"
           cache: true
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib test
+      # Auto Format Dart commits formatted sources. Format once more here so a
+      # formatter-version discrepancy cannot prevent analysis/tests from running.
+      - name: Format Dart files
+        run: dart format lib test
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
 
@@ -45,10 +48,11 @@ jobs:
           java-version: "17"
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: "3.50.1"
           cache: true
-      # tool/setup_platforms.sh generates android/ (only if missing), installs the
-      # SAF plugin, sets compileSdk 36 and signing (only if all secrets exist).
+      # Generate the Android runner and enforce compileSdk 36 before resolving
+      # plugins/building. This is required by AndroidX dependencies used by
+      # file_picker in the locked dependency graph.
       - name: Generate Android runner + SAF plugin (+ signing if secrets exist)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -57,6 +61,13 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: bash ./tool/setup_platforms.sh
       - run: flutter pub get
+      - name: Verify Android compile SDK
+        shell: bash
+        run: |
+          grep -Eq '^\s*compileSdk(Version)?(\s*=|\s+)\s*36\b' android/app/build.gradle* || {
+            echo "Expected Android app compileSdk 36 after platform setup" >&2
+            exit 1
+          }
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
@@ -72,7 +83,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: "3.50.1"
           cache: true
       - name: Generate Windows runner
         shell: bash
