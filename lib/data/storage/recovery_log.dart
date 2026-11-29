@@ -55,9 +55,8 @@ class RecoveryEvent {
   /// Null when [raw] is not a usable record (the log file is advisory).
   static RecoveryEvent? tryFromJson(Object? raw) {
     if (raw is! Map) return null;
-    final time = raw['time'] is String
-        ? DateTime.tryParse(raw['time'] as String)
-        : null;
+    final time =
+        raw['time'] is String ? DateTime.tryParse(raw['time'] as String) : null;
     final kind = RecoveryKind.values
         .where((k) => k.name == raw['kind'])
         .cast<RecoveryKind?>()

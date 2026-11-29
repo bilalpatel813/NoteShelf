@@ -73,7 +73,8 @@ extension BookStoreTrash on BookStore {
           );
           final j = parsed.map;
           if (j != null) {
-            if (j['title'] is String && (j['title'] as String).trim().isNotEmpty) {
+            if (j['title'] is String &&
+                (j['title'] as String).trim().isNotEmpty) {
               title = (j['title'] as String).trim();
             }
             if (j['subject'] is String &&
@@ -152,7 +153,8 @@ extension BookStoreTrash on BookStore {
         } catch (_) {
           // Put it back so it is not left half-registered.
           try {
-            await backend.moveFolder(p.join(booksRoot, name), trashRoot, trashId);
+            await backend.moveFolder(
+                p.join(booksRoot, name), trashRoot, trashId);
           } catch (_) {}
           rethrow;
         }
@@ -181,7 +183,8 @@ extension BookStoreTrash on BookStore {
         ref: st.ref,
       );
     }
-    _note(RecoveryKind.trashDeleted, 'Permanently deleted Trash entry "$trashId".');
+    _note(RecoveryKind.trashDeleted,
+        'Permanently deleted Trash entry "$trashId".');
     return true;
   }
 

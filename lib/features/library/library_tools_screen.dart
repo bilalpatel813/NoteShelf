@@ -177,14 +177,17 @@ class _IntegrityPanelState extends State<_IntegrityPanel> {
       if (!mounted) return;
       await _info(
         context,
-        res.allSucceeded ? 'Repairs finished' : 'Repairs finished with problems',
+        res.allSucceeded
+            ? 'Repairs finished'
+            : 'Repairs finished with problems',
         [
           for (final o in res.outcomes)
             '${o.success ? '✓' : '✗'} ${o.step.bookTitle ?? 'Library'}: ${o.message}',
         ].join('\n'),
       );
     } catch (e) {
-      if (mounted) await _info(context, 'Repair failed', describeStorageError(e));
+      if (mounted)
+        await _info(context, 'Repair failed', describeStorageError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -246,7 +249,9 @@ class _IntegrityPanelState extends State<_IntegrityPanel> {
           Card(
             child: ListTile(
               leading: Icon(
-                report.isHealthy ? Icons.check_circle_outline : _icon(IssueSeverity.warning),
+                report.isHealthy
+                    ? Icons.check_circle_outline
+                    : _icon(IssueSeverity.warning),
                 color: report.isHealthy ? Colors.green : scheme.error,
               ),
               title: Text(
@@ -476,7 +481,8 @@ class _BackupPanelState extends State<_BackupPanel> {
           const SizedBox(height: 16),
           LinearProgressIndicator(value: p?.fraction),
           const SizedBox(height: 6),
-          Text('${p?.stage ?? 'Working'}${p?.detail == null ? '' : ' – ${p!.detail}'}'),
+          Text(
+              '${p?.stage ?? 'Working'}${p?.detail == null ? '' : ' – ${p!.detail}'}'),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
@@ -490,7 +496,9 @@ class _BackupPanelState extends State<_BackupPanel> {
             margin: const EdgeInsets.only(top: 16),
             child: ListTile(
               leading: Icon(
-                _messageIsError ? Icons.error_outline : Icons.check_circle_outline,
+                _messageIsError
+                    ? Icons.error_outline
+                    : Icons.check_circle_outline,
                 color: _messageIsError ? scheme.error : Colors.green,
               ),
               title: Text(_message!),
@@ -534,7 +542,8 @@ class _RestoreDialogState extends State<_RestoreDialog> {
                 '${created == null || created.millisecondsSinceEpoch == 0 ? '' : ' · backed up ${_fmtDate(created.toLocal())}'}',
               ),
               if (plan.validation.warnings.isNotEmpty)
-                Text('${plan.validation.warnings.length} unexpected file(s) will be ignored.'),
+                Text(
+                    '${plan.validation.warnings.length} unexpected file(s) will be ignored.'),
               const SizedBox(height: 8),
               for (final i in plan.items)
                 Card(
@@ -654,7 +663,9 @@ class _TrashPanelState extends State<_TrashPanel> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok)));
       }
     } catch (e) {
-      if (mounted) await _info(context, 'Could not complete that', describeStorageError(e));
+      if (mounted)
+        await _info(
+            context, 'Could not complete that', describeStorageError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -676,7 +687,8 @@ class _TrashPanelState extends State<_TrashPanel> {
         const SizedBox(height: 12),
         if (_busy) const LinearProgressIndicator(),
         if (_error != null)
-          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          Text(_error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (items == null && _error == null)
           const Padding(
             padding: EdgeInsets.all(24),
@@ -719,7 +731,9 @@ class _TrashPanelState extends State<_TrashPanel> {
             Card(
               child: ListTile(
                 leading: Icon(
-                  t.canRestore ? Icons.menu_book_outlined : Icons.report_problem_outlined,
+                  t.canRestore
+                      ? Icons.menu_book_outlined
+                      : Icons.report_problem_outlined,
                 ),
                 title: Text(t.title),
                 subtitle: Text(
@@ -847,7 +861,8 @@ class _LinkedPanelState extends State<_LinkedPanel> {
         );
       }
     } catch (e) {
-      if (mounted) await _info(context, 'Could not reconnect', describeStorageError(e));
+      if (mounted)
+        await _info(context, 'Could not reconnect', describeStorageError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -876,7 +891,8 @@ class _LinkedPanelState extends State<_LinkedPanel> {
           ),
         ),
         if (_busy) const LinearProgressIndicator(),
-        if (_error != null) Text(_error!, style: TextStyle(color: scheme.error)),
+        if (_error != null)
+          Text(_error!, style: TextStyle(color: scheme.error)),
         if (items == null && _error == null)
           const Padding(
             padding: EdgeInsets.all(24),

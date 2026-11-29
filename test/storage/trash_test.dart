@@ -100,7 +100,8 @@ void main() {
       final first = await s.restoreFromTrash((await s.listTrash()).single.id);
       expect(first.id, b.id);
       // copy the trashed folder back by hand: same id again
-      final dup = Directory(p.join(s.trashRoot, 'Physics-${now.millisecondsSinceEpoch}'))
+      final dup = Directory(
+          p.join(s.trashRoot, 'Physics-${now.millisecondsSinceEpoch}'))
         ..createSync();
       for (final f in Directory(first.folderRef).listSync().whereType<File>()) {
         f.copySync(p.join(dup.path, p.basename(f.path)));
@@ -197,8 +198,7 @@ void main() {
       }
     });
 
-    test('a book whose pages were lost still restores what is there',
-        () async {
+    test('a book whose pages were lost still restores what is there', () async {
       final s = await openStore();
       final b = await s.createBook(const NewBookRequest(title: 'Two'));
       await s.createPage(b.id);

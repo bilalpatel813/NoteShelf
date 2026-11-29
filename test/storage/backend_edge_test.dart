@@ -148,7 +148,8 @@ void main() {
         b.writeBytes(gone, 'a.txt', bytes('x')),
         StorageErrorKind.notFound,
       );
-      await expectKind(b.readBytes(tmp.path, 'x.txt'), StorageErrorKind.notFound);
+      await expectKind(
+          b.readBytes(tmp.path, 'x.txt'), StorageErrorKind.notFound);
       await expectKind(
         b.readBytes(tmp.path, '../x.txt'),
         StorageErrorKind.invalidName,
@@ -165,7 +166,8 @@ void main() {
       await b.writeBytes(tmp.path, 'a.txt', bytes('x'));
       expect(await b.stat(tmp.path, 'a.txt'), isNotNull);
       File(p.join(tmp.path, 'a.txt')).deleteSync();
-      await expectKind(b.readBytes(tmp.path, 'a.txt'), StorageErrorKind.notFound);
+      await expectKind(
+          b.readBytes(tmp.path, 'a.txt'), StorageErrorKind.notFound);
       expect(await b.stat(tmp.path, 'a.txt'), isNull);
     });
 
@@ -268,7 +270,8 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
-    test('overwrite keeps a complete copy first, then writes in place', () async {
+    test('overwrite keeps a complete copy first, then writes in place',
+        () async {
       await SafBackend(channel).writeBytes(
         'content://t',
         'x.txt',
@@ -383,7 +386,8 @@ void main() {
       expect(await SafBackend(channel).pickTree(), isNull);
       expect(await SafBackend(channel).pickOpenDocument(['image/*']), isNull);
       expect(
-        await SafBackend(channel).pickCreateDocument('a.zip', 'application/zip'),
+        await SafBackend(channel)
+            .pickCreateDocument('a.zip', 'application/zip'),
         isNull,
       );
     });

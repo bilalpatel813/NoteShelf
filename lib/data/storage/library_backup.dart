@@ -144,8 +144,11 @@ class BackupBookEntry {
       title: raw['title'] is String ? raw['title'] as String : 'Book',
       subject: raw['subject'] is String ? raw['subject'] as String : 'General',
       folder: raw['folder'] as String,
-      pageCount: raw['pageCount'] is num ? (raw['pageCount'] as num).toInt() : 0,
-      files: [for (final f in raw['files'] as List) BackupFileEntry.fromJson(f)],
+      pageCount:
+          raw['pageCount'] is num ? (raw['pageCount'] as num).toInt() : 0,
+      files: [
+        for (final f in raw['files'] as List) BackupFileEntry.fromJson(f)
+      ],
     );
   }
 }
@@ -291,9 +294,8 @@ class RestorePlan {
   final List<RestoreItem> items;
   final Map<String, ArchiveFile> _files;
 
-  int get selectedCount => items
-      .where((i) => i.valid && i.action != RestoreAction.skip)
-      .length;
+  int get selectedCount =>
+      items.where((i) => i.valid && i.action != RestoreAction.skip).length;
 }
 
 class RestoreResult {
@@ -431,7 +433,8 @@ class LibraryBackupService {
         books: entries,
       );
       final manifestBytes = Uint8List.fromList(
-        utf8.encode(const JsonEncoder.withIndent('  ').convert(manifest.toJson())),
+        utf8.encode(
+            const JsonEncoder.withIndent('  ').convert(manifest.toJson())),
       );
       archive.addFile(
         ArchiveFile(backupManifestName, manifestBytes.length, manifestBytes),
@@ -469,7 +472,9 @@ class LibraryBackupService {
       );
     }
     final v = validateBytes(back);
-    if (back.length != built.bytes.length || !v.ok || v.validBooks != built.books) {
+    if (back.length != built.bytes.length ||
+        !v.ok ||
+        v.validBooks != built.books) {
       throw StorageException(
         StorageErrorKind.invalidData,
         'The backup file was written but did not verify '
@@ -737,12 +742,14 @@ class LibraryBackupService {
         if (isCancelled?.call() ?? false) throw const OperationCancelled();
         final item = todo[i];
         onProgress?.call(
-          OperationProgress('Preparing books', i, todo.length, item.entry.title),
+          OperationProgress(
+              'Preparing books', i, todo.length, item.entry.title),
         );
         final ref = await store.createStagingFolder();
         stagedRefs.add(ref);
         for (final fe in item.entry.files) {
-          final af = plan._files['$backupBooksPrefix${item.entry.folder}/${fe.name}']!;
+          final af =
+              plan._files['$backupBooksPrefix${item.entry.folder}/${fe.name}']!;
           final data = Uint8List.fromList(af.content as List<int>);
           await _backend.writeBytes(ref, fe.name, data);
         }
@@ -764,7 +771,8 @@ class LibraryBackupService {
       for (var i = 0; i < staged.length; i++) {
         final (item, ref) = staged[i];
         onProgress?.call(
-          OperationProgress('Restoring books', i, staged.length, item.entry.title),
+          OperationProgress(
+              'Restoring books', i, staged.length, item.entry.title),
         );
         final replace = item.action == RestoreAction.replace &&
             item.canReplace &&
@@ -784,7 +792,8 @@ class LibraryBackupService {
       final problems = <IntegrityIssue>[];
       for (final c in committed) {
         final r = await checker.checkBook(c.book.id);
-        problems.addAll(r.issues.where((x) => x.severity != IssueSeverity.info));
+        problems
+            .addAll(r.issues.where((x) => x.severity != IssueSeverity.info));
       }
       await store.recordRecovery(
         RecoveryKind.booksRestored,

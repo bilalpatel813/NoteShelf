@@ -54,7 +54,8 @@ void main() {
   }
 
   Map<String, Object?> readMeta(Book b) => Map<String, Object?>.from(
-        jsonDecode(File(p.join(b.folderRef, 'booknotes.json')).readAsStringSync())
+        jsonDecode(
+                File(p.join(b.folderRef, 'booknotes.json')).readAsStringSync())
             as Map,
       );
 
@@ -105,7 +106,8 @@ void main() {
       File(p.join(b.folderRef, 'Extra-009.txt')).writeAsStringSync('mine');
       final r = await IntegrityChecker(s).checkBook(b.id);
       expect(codes(r), {IntegrityCode.orphanPageFile});
-      expect(File(p.join(b.folderRef, 'Extra-009.txt')).readAsStringSync(), 'mine');
+      expect(File(p.join(b.folderRef, 'Extra-009.txt')).readAsStringSync(),
+          'mine');
     });
 
     test('corrupt metadata: error, and the checker writes no .corrupt copy',
@@ -203,7 +205,9 @@ void main() {
         IntegrityCode.unexpectedFile,
       });
       expect(
-        r.issues.firstWhere((i) => i.code == IntegrityCode.unexpectedFile).subject,
+        r.issues
+            .firstWhere((i) => i.code == IntegrityCode.unexpectedFile)
+            .subject,
         'notes.docx',
       );
     });

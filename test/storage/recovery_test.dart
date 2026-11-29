@@ -109,7 +109,8 @@ void main() {
       expect(readMeta(b)['schemaVersion'], currentMetaSchema);
       expect(text(b, 'Page-001.txt'), 'page one text');
       expect(text(b, 'Force-002.txt'), 'page two text');
-      expect((await s.pageInfos(b.id)).map((i) => i.heading), ['Page', 'Force']);
+      expect(
+          (await s.pageInfos(b.id)).map((i) => i.heading), ['Page', 'Force']);
       expect(
         s.recoveryEvents.any((e) => e.kind == RecoveryKind.metadataRebuilt),
         isTrue,
@@ -131,7 +132,8 @@ void main() {
           .writeAsStringSync('page one text');
       final res = await repairAll(s);
       expect(res.allSucceeded, isTrue);
-      expect(File(p.join(b.folderRef, 'Page-001.txt.bntmp')).existsSync(), isFalse);
+      expect(File(p.join(b.folderRef, 'Page-001.txt.bntmp')).existsSync(),
+          isFalse);
       expect(text(b, 'Page-001.txt'), 'page one text');
     });
 
@@ -148,9 +150,7 @@ void main() {
       expect(pages.length, 3);
       expect(pages.map((x) => x.content), contains('unsaved newer text'));
       expect(
-        Directory(b.folderRef)
-            .listSync()
-            .any((e) => e.path.endsWith('.bntmp')),
+        Directory(b.folderRef).listSync().any((e) => e.path.endsWith('.bntmp')),
         isFalse,
       );
     });
@@ -164,7 +164,8 @@ void main() {
       final res = await repairAll(s);
       expect(res.allSucceeded, isTrue);
       expect(text(b, 'Force-002.txt'), 'rescued');
-      expect((await s.pageInfos(b.id)).map((i) => i.heading), ['Page', 'Force']);
+      expect(
+          (await s.pageInfos(b.id)).map((i) => i.heading), ['Page', 'Force']);
     });
 
     test('missing cover reference is cleared', () async {
@@ -248,10 +249,13 @@ void main() {
         s2.recoveryEvents.any((e) => e.kind == RecoveryKind.metadataRebuilt),
         isTrue,
       );
-      expect(File(p.join(tmp.path, 'BookNotes', 'recovery-log.json')).existsSync(), isTrue);
+      expect(
+          File(p.join(tmp.path, 'BookNotes', 'recovery-log.json')).existsSync(),
+          isTrue);
     });
 
-    test('newer schema: never rewritten, structure edits refused, text editable',
+    test(
+        'newer schema: never rewritten, structure edits refused, text editable',
         () async {
       final (s, b) = await bookWithText();
       final m = readMeta(b)
@@ -276,8 +280,10 @@ void main() {
           ),
         ),
       );
-      await expectLater(s2.deletePage(b.id, 1), throwsA(isA<StorageException>()));
-      await expectLater(s2.movePage(b.id, 1, 2), throwsA(isA<StorageException>()));
+      await expectLater(
+          s2.deletePage(b.id, 1), throwsA(isA<StorageException>()));
+      await expectLater(
+          s2.movePage(b.id, 1, 2), throwsA(isA<StorageException>()));
       await expectLater(
         s2.renamePage(b.id, 1, 'New'),
         throwsA(isA<StorageException>()),
@@ -315,7 +321,8 @@ void main() {
       reg.writeAsStringSync(text);
 
       await openStore();
-      final bak = File(p.join(tmp.path, 'BookNotes', 'library.json.newer-v7.bak'));
+      final bak =
+          File(p.join(tmp.path, 'BookNotes', 'library.json.newer-v7.bak'));
       expect(bak.existsSync(), isTrue);
       expect(bak.readAsStringSync(), text);
     });

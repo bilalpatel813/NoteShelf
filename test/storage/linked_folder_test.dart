@@ -121,7 +121,8 @@ void main() {
           ),
         ),
       );
-      expect((await s.listBooks()).firstWhere((x) => x.id == b.id).folderRef, a.path);
+      expect((await s.listBooks()).firstWhere((x) => x.id == b.id).folderRef,
+          a.path);
     });
 
     test('an unlinked folder holding another book id is refused', () async {

@@ -238,7 +238,8 @@ class RepairPlan {
       final kind = issue.repair;
       if (kind == null) continue;
       if (onlyIssueIds != null && !onlyIssueIds.contains(issue.id)) continue;
-      final subject = kind == RepairKind.preserveTempFile ? issue.subject : null;
+      final subject =
+          kind == RepairKind.preserveTempFile ? issue.subject : null;
       final key = '${kind.name}|${issue.bookId ?? ''}|${subject ?? ''}';
       final removes = issue.code == IntegrityCode.pageFileMissing;
       final existing = byKey[key];
@@ -290,7 +291,8 @@ class RepairPlan {
 }
 
 class RepairOutcome {
-  const RepairOutcome(this.step, {required this.success, required this.message});
+  const RepairOutcome(this.step,
+      {required this.success, required this.message});
   final RepairStep step;
   final bool success;
   final String message;

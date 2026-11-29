@@ -51,7 +51,8 @@ void main() {
     List<String> texts, {
     String subject = 'General',
   }) async {
-    final b = await s.createBook(NewBookRequest(title: title, subject: subject));
+    final b =
+        await s.createBook(NewBookRequest(title: title, subject: subject));
     for (var i = 1; i < texts.length; i++) {
       await s.createPage(b.id, heading: 'Chapter');
     }
@@ -103,7 +104,8 @@ void main() {
       expect(r.verified, isTrue);
       expect(r.bookCount, 2);
       expect(r.skipped, isEmpty);
-      final v = LibraryBackupService(s).validateBytes(File(path).readAsBytesSync());
+      final v =
+          LibraryBackupService(s).validateBytes(File(path).readAsBytesSync());
       expect(v.ok, isTrue);
       expect(v.validBooks, 2);
       expect(v.manifest!.format, backupFormat);
@@ -117,7 +119,8 @@ void main() {
       final s = await openStore();
       final b = await addBook(s, 'Physics', ['a']);
       File(p.join(b.folderRef, 'Page-001.txt.bntmp')).writeAsStringSync('t');
-      File(p.join(b.folderRef, 'booknotes.json.corrupt-1')).writeAsStringSync('c');
+      File(p.join(b.folderRef, 'booknotes.json.corrupt-1'))
+          .writeAsStringSync('c');
       File(p.join(b.folderRef, '.hidden')).writeAsStringSync('h');
       File(p.join(b.folderRef, 'notes.docx')).writeAsStringSync('d');
       final v = LibraryBackupService(s).validateBytes(await makeBackup(s));
@@ -237,7 +240,8 @@ void main() {
     test('a missing file is caught', () {
       final z = rezip(
         good,
-        (f) => f.remove(f.keys.firstWhere((k) => k.endsWith('Chapter-002.txt'))),
+        (f) =>
+            f.remove(f.keys.firstWhere((k) => k.endsWith('Chapter-002.txt'))),
       );
       expect(LibraryBackupService(s).validateBytes(z).validBooks, 0);
     });
@@ -279,7 +283,8 @@ void main() {
   group('restore', () {
     test('into an empty library: ids, text, customisation preserved', () async {
       final src = await openStore();
-      final a = await addBook(src, 'Physics', ['motion', 'force'], subject: 'Sci');
+      final a =
+          await addBook(src, 'Physics', ['motion', 'force'], subject: 'Sci');
       final bytes = await makeBackup(src);
 
       final dst = await openStore();
@@ -400,7 +405,8 @@ void main() {
       await addBook(src, 'Good', ['g']);
       await addBook(src, 'Bad', ['b']);
       final bytes = rezip(await makeBackup(src), (f) {
-        final key = f.keys.firstWhere((k) => k.contains('/Bad/') && k.endsWith('.txt'));
+        final key =
+            f.keys.firstWhere((k) => k.contains('/Bad/') && k.endsWith('.txt'));
         f[key] = utf8.encode('tampered');
       });
       final dst = await openStore();
@@ -412,8 +418,7 @@ void main() {
       expect((await dst.listBooks()).single.title, 'Good');
     });
 
-    test('interrupted restore rolls back every book it had restored',
-        () async {
+    test('interrupted restore rolls back every book it had restored', () async {
       final src = await openStore();
       await addBook(src, 'One', ['1']);
       await addBook(src, 'Two', ['2']);
@@ -478,7 +483,8 @@ void main() {
       expect(await dst.listBooks(), isEmpty);
     });
 
-    test('leftover staging folder from a crash is removed at start-up, never adopted',
+    test(
+        'leftover staging folder from a crash is removed at start-up, never adopted',
         () async {
       final root = p.join(tmp.path, 'crash', 'BookNotes');
       final staging = Directory(p.join(root, 'Books', '.restore-123-abcd'))

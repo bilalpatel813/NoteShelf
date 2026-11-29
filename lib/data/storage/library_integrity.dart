@@ -52,9 +52,8 @@ class IntegrityChecker {
   /// Checks one book only (used to verify a restore or a repair).
   Future<IntegrityReport> checkBook(String bookId) async {
     await store.ready;
-    final loc = (await store.locations())
-        .where((l) => l.book.id == bookId)
-        .firstOrNull;
+    final loc =
+        (await store.locations()).where((l) => l.book.id == bookId).firstOrNull;
     if (loc == null) {
       throw StorageException(
         StorageErrorKind.notFound,

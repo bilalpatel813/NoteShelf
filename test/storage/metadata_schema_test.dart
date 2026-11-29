@@ -35,7 +35,8 @@ void main() {
       expect(metaSchemaOf({'schemaVersion': -3}), 0);
     });
     test('detects newer schemas', () {
-      expect(isNewerMetaSchema({'schemaVersion': currentMetaSchema + 1}), isTrue);
+      expect(
+          isNewerMetaSchema({'schemaVersion': currentMetaSchema + 1}), isTrue);
       expect(isNewerMetaSchema({'schemaVersion': currentMetaSchema}), isFalse);
     });
   });
@@ -70,7 +71,8 @@ void main() {
   });
 
   group('migrateMeta', () {
-    test('v0 -> current stamps the version, keeps content, input untouched', () {
+    test('v0 -> current stamps the version, keeps content, input untouched',
+        () {
       final input = validMeta();
       final m = migrateMeta(input);
       expect(m.changed, isTrue);
