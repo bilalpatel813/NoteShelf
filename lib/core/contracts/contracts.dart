@@ -14,6 +14,7 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../models/book.dart';
+import '../models/book_design.dart';
 
 class NewBookRequest {
   const NewBookRequest({
@@ -21,12 +22,17 @@ class NewBookRequest {
     this.subject = 'General',
     this.coverColorValue = 0xFF7A2E2E,
     this.coverImagePath,
+    this.design,
   });
 
   final String title;
   final String subject;
   final int coverColorValue;
   final String? coverImagePath;
+
+  /// Theme and cover design chosen at creation (null = legacy plain cover).
+  /// Persisted together with the book in a single write.
+  final BookDesign? design;
 }
 
 abstract interface class BookRepository {
@@ -37,6 +43,11 @@ abstract interface class BookRepository {
   /// Creates the book (and its folder in T2). Returns the stored book.
   Future<Book> createBook(NewBookRequest request);
   Future<void> updateBook(Book book);
+
+  /// Creates a genuinely separate copy of [bookId]: new id, copied pages,
+  /// theme and cover; the original is untouched. [title] defaults to
+  /// "Copy of <title>". Returns the stored copy.
+  Future<Book> duplicateBook(String bookId, {String? title});
 
   /// Removes the book from the library. T2 decides whether files are deleted.
   Future<void> deleteBook(String bookId);

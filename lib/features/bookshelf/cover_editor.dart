@@ -4,24 +4,73 @@ import '../../core/models/book.dart';
 import '../../core/models/book_design.dart';
 import 'book_card.dart';
 
-/// Returns a draft only on Save; the caller owns persistence and error handling.
-class CoverEditor extends StatefulWidget {
-  const CoverEditor({super.key, required this.book, this.pickImage});
-  final Book book;
-  final Future<String?> Function()? pickImage;
+/// Default cover colour for each theme preset. Shared by the cover editor and
+/// the new-book wizard so both agree on what choosing a theme means.
+int themeCoverColor(BookTheme theme) => switch (theme) {
+      BookTheme.basic => 0xFF7A2E2E,
+      BookTheme.medieval => 0xFF68432F,
+      BookTheme.minecraft => 0xFF795237,
+      BookTheme.diary => 0xFFB66B76,
+      BookTheme.pixelated => 0xFF344D70,
+    };
 
-  @override
-  State<CoverEditor> createState() => _CoverEditorState();
+String themeLabel(BookTheme theme) => _label(theme.name);
+
+/// The editable, non-text parts of a cover. Text (title, subtitle, author)
+/// lives in the controllers the owner passes to [CoverDesignForm].
+@immutable
+class CoverFormValue {
+  const CoverFormValue({required this.design, required this.color, this.image});
+
+  final BookDesign design;
+  final int color;
+  final String? image;
+
+  CoverFormValue copyWith({
+    BookDesign? design,
+    int? color,
+    String? image,
+    bool clearImage = false,
+  }) =>
+      CoverFormValue(
+        design: design ?? this.design,
+        color: color ?? this.color,
+        image: clearImage ? null : (image ?? this.image),
+      );
 }
 
-class _CoverEditorState extends State<CoverEditor> {
-  late final TextEditingController title, subtitle, author;
-  late BookDesign design;
-  late int color;
-  String? image;
-  String? error;
-  String? artworkError;
-  bool pickingImage = false;
+/// The cover fields, without a dialog or preview around them. Used by
+/// [CoverEditor] (Customize cover) and by the new-book wizard, so there is one
+/// cover editor, not two.
+///
+/// The owner holds the state: this widget reports every change through
+/// [onChanged] (design/colour/artwork) and [onTextChanged] (the text fields),
+/// so the owner can redraw a live preview.
+class CoverDesignForm extends StatefulWidget {
+  const CoverDesignForm({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.author,
+    required this.value,
+    required this.onChanged,
+    required this.onTextChanged,
+    this.titleError,
+    this.showTheme = true,
+    this.pickImage,
+    this.onPickingChanged,
+  });
+
+  final TextEditingController title, subtitle, author;
+  final CoverFormValue value;
+  final ValueChanged<CoverFormValue> onChanged;
+  final VoidCallback onTextChanged;
+  final String? titleError;
+
+  /// The wizard chooses the theme in its own step, so it hides the dropdown.
+  final bool showTheme;
+  final Future<String?> Function()? pickImage;
+  final ValueChanged<bool>? onPickingChanged;
 
   static const colors = <int, String>{
     0xFF7A2E2E: 'Burgundy',
@@ -35,16 +84,207 @@ class _CoverEditorState extends State<CoverEditor> {
   };
 
   @override
+  State<CoverDesignForm> createState() => _CoverDesignFormState();
+}
+
+class _CoverDesignFormState extends State<CoverDesignForm> {
+  String? artworkError;
+  bool pickingImage = false;
+
+  CoverFormValue get value => widget.value;
+  BookDesign get design => value.design;
+
+  void _design(BookDesign d) => widget.onChanged(value.copyWith(design: d));
+
+  Future<void> chooseImage() async {
+    setState(() {
+      pickingImage = true;
+      artworkError = null;
+    });
+    widget.onPickingChanged?.call(true);
+    try {
+      final picked = await widget.pickImage!();
+      if (mounted && picked != null && picked.trim().isNotEmpty) {
+        widget.onChanged(value.copyWith(image: picked));
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => artworkError = 'Could not choose artwork: $e');
+      }
+    } finally {
+      if (mounted) setState(() => pickingImage = false);
+      widget.onPickingChanged?.call(false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: widget.title,
+            decoration: InputDecoration(
+              labelText: 'Title',
+              errorText: widget.titleError,
+            ),
+            onChanged: (_) => widget.onTextChanged(),
+          ),
+          TextField(
+            controller: widget.subtitle,
+            decoration: const InputDecoration(labelText: 'Subtitle'),
+            onChanged: (_) => widget.onTextChanged(),
+          ),
+          TextField(
+            controller: widget.author,
+            decoration: const InputDecoration(labelText: 'Author'),
+            onChanged: (_) => widget.onTextChanged(),
+          ),
+          if (widget.showTheme) ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<BookTheme>(
+              value: design.theme,
+              decoration: const InputDecoration(labelText: 'Theme'),
+              items: [
+                for (final item in BookTheme.values)
+                  DropdownMenuItem(value: item, child: Text(themeLabel(item))),
+              ],
+              onChanged: (theme) {
+                if (theme == null) return;
+                widget.onChanged(
+                  value.copyWith(
+                    design: BookDesign.preset(theme).copyWith(
+                      subtitle: widget.subtitle.text,
+                      author: widget.author.text,
+                    ),
+                    color: themeCoverColor(theme),
+                  ),
+                );
+              },
+            ),
+          ],
+          const SizedBox(height: 12),
+          Text('Cover color', style: Theme.of(context).textTheme.labelLarge),
+          Wrap(
+            spacing: 4,
+            children: [
+              for (final c in CoverDesignForm.colors.keys)
+                IconButton(
+                  tooltip:
+                      '${CoverDesignForm.colors[c]}${value.color == c ? ', selected' : ''}',
+                  onPressed: () => widget.onChanged(value.copyWith(color: c)),
+                  icon: Icon(
+                    value.color == c ? Icons.check_circle : Icons.circle,
+                    color: Color(c),
+                  ),
+                ),
+            ],
+          ),
+          DropdownButtonFormField<CoverIcon>(
+            key: ValueKey(design.icon),
+            value: design.icon,
+            decoration: const InputDecoration(labelText: 'Icon'),
+            items: [
+              for (final item in CoverIcon.values)
+                DropdownMenuItem(value: item, child: Text(_label(item.name))),
+            ],
+            onChanged: (v) {
+              if (v != null) _design(design.copyWith(icon: v));
+            },
+          ),
+          DropdownButtonFormField<CoverDecoration>(
+            key: ValueKey(design.decoration),
+            value: design.decoration,
+            decoration: const InputDecoration(labelText: 'Border / decoration'),
+            items: [
+              for (final item in CoverDecoration.values)
+                DropdownMenuItem(value: item, child: Text(_label(item.name))),
+            ],
+            onChanged: (v) {
+              if (v != null) _design(design.copyWith(decoration: v));
+            },
+          ),
+          DropdownButtonFormField<BookTexture>(
+            key: ValueKey(design.texture),
+            value: design.texture,
+            decoration: const InputDecoration(labelText: 'Texture'),
+            items: [
+              for (final item in BookTexture.values)
+                DropdownMenuItem(value: item, child: Text(_label(item.name))),
+            ],
+            onChanged: (v) {
+              if (v != null) _design(design.copyWith(texture: v));
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Decorative bookmark'),
+            value: design.bookmark,
+            onChanged: (v) => _design(design.copyWith(bookmark: v)),
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              if (widget.pickImage != null)
+                OutlinedButton.icon(
+                  onPressed: pickingImage ? null : chooseImage,
+                  icon: const Icon(Icons.image_outlined),
+                  label: const Text('Choose artwork'),
+                ),
+              if (value.image != null)
+                TextButton(
+                  onPressed: pickingImage
+                      ? null
+                      : () =>
+                          widget.onChanged(value.copyWith(clearImage: true)),
+                  child: const Text('Use generated cover'),
+                ),
+            ],
+          ),
+          if (value.image != null)
+            const Text(
+              'Artwork replaces the generated cover. Other choices still apply to pages.',
+            ),
+          if (artworkError != null)
+            Text(
+              artworkError!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      );
+}
+
+/// Returns a draft only on Save; the caller owns persistence and error handling.
+class CoverEditor extends StatefulWidget {
+  const CoverEditor({super.key, required this.book, this.pickImage});
+  final Book book;
+  final Future<String?> Function()? pickImage;
+
+  @override
+  State<CoverEditor> createState() => _CoverEditorState();
+}
+
+class _CoverEditorState extends State<CoverEditor> {
+  late final TextEditingController title, subtitle, author;
+  late CoverFormValue value;
+  String? error;
+  bool picking = false;
+
+  @override
   void initState() {
     super.initState();
-    design = widget.book.cover.design ?? BookDesign.preset(BookTheme.basic);
+    final design =
+        widget.book.cover.design ?? BookDesign.preset(BookTheme.basic);
+    value = CoverFormValue(
+      design: design,
+      color: widget.book.cover.colorValue,
+      image: widget.book.cover.imagePath,
+    );
     title = TextEditingController(text: widget.book.title);
     subtitle = TextEditingController(
       text: widget.book.cover.design?.subtitle ?? widget.book.subject,
     );
     author = TextEditingController(text: design.author);
-    color = widget.book.cover.colorValue;
-    image = widget.book.cover.imagePath;
   }
 
   @override
@@ -59,32 +299,14 @@ class _CoverEditorState extends State<CoverEditor> {
         title:
             title.text.trim().isEmpty ? widget.book.title : title.text.trim(),
         cover: BookCoverRef(
-          imagePath: image,
-          colorValue: color,
-          design: design.copyWith(
+          imagePath: value.image,
+          colorValue: value.color,
+          design: value.design.copyWith(
             subtitle: subtitle.text.trim(),
             author: author.text.trim(),
           ),
         ),
       );
-
-  Future<void> chooseImage() async {
-    setState(() {
-      pickingImage = true;
-      artworkError = null;
-    });
-    try {
-      final picked = await widget.pickImage!();
-      if (mounted && picked != null && picked.trim().isNotEmpty) {
-        setState(() => image = picked);
-      }
-    } catch (e) {
-      if (mounted)
-        setState(() => artworkError = 'Could not choose artwork: $e');
-    } finally {
-      if (mounted) setState(() => pickingImage = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -106,143 +328,19 @@ class _CoverEditorState extends State<CoverEditor> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: title,
-                  decoration:
-                      InputDecoration(labelText: 'Title', errorText: error),
-                  onChanged: (_) => setState(() => error = null),
-                ),
-                TextField(
-                  controller: subtitle,
-                  decoration: const InputDecoration(labelText: 'Subtitle'),
-                  onChanged: (_) => setState(() {}),
-                ),
-                TextField(
-                  controller: author,
-                  decoration: const InputDecoration(labelText: 'Author'),
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<BookTheme>(
-                  value: design.theme,
-                  decoration: const InputDecoration(labelText: 'Theme'),
-                  items: [
-                    for (final item in BookTheme.values)
-                      DropdownMenuItem(
-                          value: item, child: Text(_label(item.name))),
-                  ],
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setState(() {
-                      design = BookDesign.preset(value).copyWith(
-                          subtitle: subtitle.text, author: author.text);
-                      color = switch (value) {
-                        BookTheme.basic => 0xFF7A2E2E,
-                        BookTheme.medieval => 0xFF68432F,
-                        BookTheme.minecraft => 0xFF795237,
-                        BookTheme.diary => 0xFFB66B76,
-                        BookTheme.pixelated => 0xFF344D70,
-                      };
-                    });
+                CoverDesignForm(
+                  title: title,
+                  subtitle: subtitle,
+                  author: author,
+                  value: value,
+                  titleError: error,
+                  pickImage: widget.pickImage,
+                  onChanged: (v) => setState(() => value = v),
+                  onTextChanged: () => setState(() => error = null),
+                  onPickingChanged: (busy) {
+                    if (mounted) setState(() => picking = busy);
                   },
                 ),
-                const SizedBox(height: 12),
-                Text('Cover color',
-                    style: Theme.of(context).textTheme.labelLarge),
-                Wrap(
-                  spacing: 4,
-                  children: [
-                    for (final value in colors.keys)
-                      IconButton(
-                        tooltip:
-                            '${colors[value]}${color == value ? ', selected' : ''}',
-                        onPressed: () => setState(() => color = value),
-                        icon: Icon(
-                          color == value ? Icons.check_circle : Icons.circle,
-                          color: Color(value),
-                        ),
-                      ),
-                  ],
-                ),
-                DropdownButtonFormField<CoverIcon>(
-                  key: ValueKey(design.icon),
-                  value: design.icon,
-                  decoration: const InputDecoration(labelText: 'Icon'),
-                  items: [
-                    for (final item in CoverIcon.values)
-                      DropdownMenuItem(
-                          value: item, child: Text(_label(item.name))),
-                  ],
-                  onChanged: (v) {
-                    if (v != null)
-                      setState(() => design = design.copyWith(icon: v));
-                  },
-                ),
-                DropdownButtonFormField<CoverDecoration>(
-                  key: ValueKey(design.decoration),
-                  value: design.decoration,
-                  decoration: const InputDecoration(
-                    labelText: 'Border / decoration',
-                  ),
-                  items: [
-                    for (final item in CoverDecoration.values)
-                      DropdownMenuItem(
-                          value: item, child: Text(_label(item.name))),
-                  ],
-                  onChanged: (v) {
-                    if (v != null)
-                      setState(() => design = design.copyWith(decoration: v));
-                  },
-                ),
-                DropdownButtonFormField<BookTexture>(
-                  key: ValueKey(design.texture),
-                  value: design.texture,
-                  decoration: const InputDecoration(labelText: 'Texture'),
-                  items: [
-                    for (final item in BookTexture.values)
-                      DropdownMenuItem(
-                          value: item, child: Text(_label(item.name))),
-                  ],
-                  onChanged: (v) {
-                    if (v != null)
-                      setState(() => design = design.copyWith(texture: v));
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Decorative bookmark'),
-                  value: design.bookmark,
-                  onChanged: (v) =>
-                      setState(() => design = design.copyWith(bookmark: v)),
-                ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (widget.pickImage != null)
-                      OutlinedButton.icon(
-                        onPressed: pickingImage ? null : chooseImage,
-                        icon: const Icon(Icons.image_outlined),
-                        label: const Text('Choose artwork'),
-                      ),
-                    if (image != null)
-                      TextButton(
-                        onPressed: pickingImage
-                            ? null
-                            : () => setState(() => image = null),
-                        child: const Text('Use generated cover'),
-                      ),
-                  ],
-                ),
-                if (image != null)
-                  const Text(
-                    'Artwork replaces the generated cover. Other choices still apply to pages.',
-                  ),
-                if (artworkError != null)
-                  Text(
-                    artworkError!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
               ],
             ),
           ),
@@ -253,7 +351,7 @@ class _CoverEditorState extends State<CoverEditor> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: pickingImage
+            onPressed: picking
                 ? null
                 : () {
                     if (title.text.trim().isEmpty) {

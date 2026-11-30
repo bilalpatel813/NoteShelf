@@ -31,6 +31,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/contracts/contracts.dart' show NewBookRequest;
 import '../../core/models/book.dart';
+import '../../core/models/book_copy.dart';
 import 'integrity_models.dart';
 import 'metadata_schema.dart';
 import 'recovery_log.dart';
@@ -1348,7 +1349,10 @@ class BookStore {
                   ? 'General'
                   : request.subject.trim(),
               folderRef: ref,
-              cover: BookCoverRef(colorValue: request.coverColorValue),
+              cover: BookCoverRef(
+                colorValue: request.coverColorValue,
+                design: request.design,
+              ),
               pageCount: 1,
             ),
             linked: false,
@@ -1373,6 +1377,111 @@ class BookStore {
             rethrow;
           }
           return e.book;
+        } catch (_) {
+          try {
+            await backend.deleteFolder(ref); // our own brand-new folder
+          } catch (_) {}
+          rethrow;
+        }
+      });
+
+  /// Independent copy of [bookId] in the internal library (also for linked
+  /// books: the copy is always internal, the linked folder is only read).
+  ///
+  /// Everything is copied by value: page bytes are re-read and written to new
+  /// files, every page gets a fresh id, the book gets a fresh id and folder.
+  /// Not copied: the source's folder/ownership refs, last-opened state,
+  /// unknown extra metadata keys, temporary files, edit-conflict state and
+  /// recovery notes. A failure removes the half-written folder.
+  Future<Book> duplicateBook(String bookId, {String? title}) =>
+      _lock.run(() async {
+        final src = _entry(bookId);
+        await _sync(src);
+        _requireWritableMeta(src);
+        final wanted = (title ?? '').trim();
+        final newTitle = wanted.isNotEmpty
+            ? wanted
+            : copyTitle(
+                src.book.title, [for (final x in _entries) x.book.title]);
+        final taken = await _lowerNames(booksRoot);
+        final folderName = uniqueName(
+          sanitizeFileStem(newTitle, fallback: 'Book'),
+          taken,
+        );
+        final ref = await backend.createFolder(booksRoot, folderName);
+        try {
+          final color = src.book.cover.colorValue;
+          final copy = _Entry(
+            book: Book(
+              id: _uuid.v4(),
+              title: newTitle,
+              subject: src.book.subject,
+              folderRef: ref,
+              cover: BookCoverRef(
+                colorValue: color,
+                design: src.book.cover.design,
+              ),
+              preferredReadingMode: src.book.preferredReadingMode,
+            ),
+            linked: false,
+            internalName: folderName,
+          )..metaLoaded = true;
+          copy.createdAt = _now();
+          copy.fonts = src.fonts;
+
+          final coverName = src.coverName;
+          if (coverName != null) {
+            try {
+              final bytes = Uint8List.fromList(
+                await backend.readBytes(src.ref, coverName),
+              );
+              final name = uniqueName(
+                'cover',
+                await _lowerNames(ref),
+                ext: p.extension(coverName).toLowerCase(),
+              );
+              await backend.writeBytes(ref, name, bytes);
+              copy.coverName = name;
+            } on StorageException {
+              // cover artwork is cosmetic; the generated cover still applies
+            }
+          }
+          _applyCoverRef(copy, color);
+
+          final width = src.pages.length.toString().length.clamp(3, 9).toInt();
+          final pages = <_Page>[];
+          for (var i = 0; i < src.pages.length; i++) {
+            final old = src.pages[i];
+            final bytes = Uint8List.fromList(
+              await backend.readBytes(src.ref, old.fileName),
+            );
+            final page = _Page(
+              id: _uuid.v4(),
+              fileName: buildPageFileName(old.heading, i + 1, width),
+              heading: old.heading,
+            );
+            await backend.writeBytes(ref, page.fileName, bytes);
+            pages.add(page);
+          }
+          if (pages.isEmpty) {
+            final first = _Page(
+              id: _uuid.v4(),
+              fileName: buildPageFileName('Page', 1, 3),
+              heading: 'Page',
+            );
+            await backend.writeBytes(ref, first.fileName, Uint8List(0));
+            pages.add(first);
+          }
+          copy.pages = pages;
+          await _saveMeta(copy);
+          _entries.add(copy);
+          try {
+            await _afterChange(copy);
+          } catch (_) {
+            _entries.remove(copy);
+            rethrow;
+          }
+          return copy.book;
         } catch (_) {
           try {
             await backend.deleteFolder(ref); // our own brand-new folder

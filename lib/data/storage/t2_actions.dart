@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/contracts/contracts.dart';
 import '../../core/models/book.dart';
 import '../../features/bookshelf/bookshelf_providers.dart';
+import '../../features/bookshelf/new_book_wizard.dart';
 import 'book_store.dart';
 import 'storage_backend.dart';
 import 'txt_repositories.dart';
@@ -50,6 +51,27 @@ String describeStorageError(Object e) {
   }
 }
 
+/// Subjects offered as quick picks in the new-book wizard: the most used ones
+/// in the library (case-insensitive), or a few sensible defaults.
+List<String> suggestedSubjects(Iterable<Book> books, {int limit = 6}) {
+  final counts = <String, int>{};
+  final display = <String, String>{};
+  for (final b in books) {
+    final s = b.subject.trim();
+    if (s.isEmpty) continue;
+    final key = s.toLowerCase();
+    counts[key] = (counts[key] ?? 0) + 1;
+    display.putIfAbsent(key, () => s);
+  }
+  if (counts.isEmpty) return const ['General', 'Notes', 'Study', 'Journal'];
+  final keys = counts.keys.toList()
+    ..sort((a, b) {
+      final byCount = counts[b]!.compareTo(counts[a]!);
+      return byCount != 0 ? byCount : a.compareTo(b);
+    });
+  return [for (final k in keys.take(limit)) display[k]!];
+}
+
 class T2Actions implements BookshelfActions {
   T2Actions(
     this._ref, {
@@ -63,16 +85,36 @@ class T2Actions implements BookshelfActions {
 
   // ---------------------------------------------------------------- shelf hooks
 
+  /// Opens the guided wizard. Nothing is stored until its final "Create book";
+  /// a failure keeps the wizard (and every entry) open so the user can retry.
   @override
   Future<void> newBook(BuildContext context) async {
-    final req = await showDialog<NewBookRequest>(
-      context: context,
-      builder: (_) => const _NewBookDialog(),
+    var subjects = const <String>[];
+    try {
+      subjects = suggestedSubjects(await _repo.listBooks());
+    } catch (_) {
+      // suggestions are optional
+    }
+    if (!context.mounted) return;
+    final book = await showNewBookWizard(
+      context,
+      onCreate: _repo.createBook,
+      pickImage: _repo.platform?.pickCoverImage,
+      subjectSuggestions: subjects,
+      describeError: describeStorageError,
     );
-    if (req == null || !context.mounted) return;
-    await _guarded(context, () async {
-      await _repo.createBook(req);
-    });
+    if (book == null || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Created "${book.title}"'),
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () {
+            if (context.mounted) openBook(context, book);
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -215,102 +257,5 @@ class T2Actions implements BookshelfActions {
         ),
       );
     }
-  }
-}
-
-/// Minimal New Book form (title, subject, cover colour).
-class _NewBookDialog extends StatefulWidget {
-  const _NewBookDialog();
-  @override
-  State<_NewBookDialog> createState() => _NewBookDialogState();
-}
-
-class _NewBookDialogState extends State<_NewBookDialog> {
-  static const _colors = [
-    0xFF7A2E2E,
-    0xFF1F3A5F,
-    0xFF2F4A2A,
-    0xFF5B2A63,
-    0xFF5A4630,
-    0xFF0F5D5A,
-  ];
-  final _title = TextEditingController();
-  final _subject = TextEditingController();
-  int _color = _colors.first;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _subject.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final t = _title.text.trim();
-    if (t.isEmpty) return;
-    final s = _subject.text.trim();
-    Navigator.pop(
-      context,
-      NewBookRequest(
-        title: t,
-        subject: s.isEmpty ? 'General' : s,
-        coverColorValue: _color,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('New Book'),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _title,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Title'),
-              onSubmitted: (_) => _submit(),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _subject,
-              decoration: const InputDecoration(labelText: 'Subject'),
-              onSubmitted: (_) => _submit(),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              children: [
-                for (final c in _colors)
-                  GestureDetector(
-                    onTap: () => setState(() => _color = c),
-                    child: CircleAvatar(
-                      radius: 14,
-                      backgroundColor: Color(c),
-                      child: _color == c
-                          ? const Icon(
-                              Icons.check,
-                              size: 16,
-                              color: Colors.white,
-                            )
-                          : null,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('Create book')),
-      ],
-    );
   }
 }

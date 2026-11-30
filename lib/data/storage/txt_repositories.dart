@@ -30,6 +30,10 @@ class TxtBookRepository implements BookRepository {
   @override
   Future<void> updateBook(Book book) => store.updateBook(book);
 
+  @override
+  Future<Book> duplicateBook(String bookId, {String? title}) =>
+      store.duplicateBook(bookId, title: title);
+
   /// Internal books go to Trash/ (30 days); linked folders are only unlinked.
   @override
   Future<void> deleteBook(String bookId) => store.deleteBook(bookId);

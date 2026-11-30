@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../core/contracts/contracts.dart';
 import '../core/models/book.dart';
+import '../core/models/book_copy.dart';
 
 /// Temporary in-memory [BookRepository] with sample books.
 /// T2 REPLACES this by overriding `bookRepositoryProvider`. No file I/O here.
@@ -37,12 +38,33 @@ class InMemoryBookRepository implements BookRepository {
       cover: BookCoverRef(
         imagePath: r.coverImagePath,
         colorValue: r.coverColorValue,
+        design: r.design,
       ),
       pageCount: 1,
     );
     _books.add(book);
     _emit();
     return book;
+  }
+
+  @override
+  Future<Book> duplicateBook(String bookId, {String? title}) async {
+    final source = _books.firstWhere((b) => b.id == bookId);
+    final id = 'book-${DateTime.now().microsecondsSinceEpoch}';
+    final copy = Book(
+      id: id,
+      title: (title ?? '').trim().isEmpty
+          ? copyTitle(source.title, _books.map((b) => b.title))
+          : title!.trim(),
+      subject: source.subject,
+      folderRef: 'memory://$id',
+      cover: source.cover, // immutable value object: safe to share
+      pageCount: source.pageCount,
+      preferredReadingMode: source.preferredReadingMode,
+    );
+    _books.add(copy);
+    _emit();
+    return copy;
   }
 
   @override

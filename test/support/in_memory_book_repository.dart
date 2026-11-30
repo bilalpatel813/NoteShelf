@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:booknotes/core/contracts/contracts.dart';
 import 'package:booknotes/core/models/book.dart';
+import 'package:booknotes/core/models/book_copy.dart';
 
 /// Test-only in-memory [BookRepository] with sample books.
 /// Not used by the app; production uses TxtBookRepository.
@@ -37,12 +38,33 @@ class InMemoryBookRepository implements BookRepository {
       cover: BookCoverRef(
         imagePath: r.coverImagePath,
         colorValue: r.coverColorValue,
+        design: r.design,
       ),
       pageCount: 1,
     );
     _books.add(book);
     _emit();
     return book;
+  }
+
+  @override
+  Future<Book> duplicateBook(String bookId, {String? title}) async {
+    final source = _books.firstWhere((b) => b.id == bookId);
+    final id = 'book-${DateTime.now().microsecondsSinceEpoch}';
+    final copy = Book(
+      id: id,
+      title: (title ?? '').trim().isEmpty
+          ? copyTitle(source.title, _books.map((b) => b.title))
+          : title!.trim(),
+      subject: source.subject,
+      folderRef: 'memory://$id',
+      cover: source.cover, // immutable value object: safe to share
+      pageCount: source.pageCount,
+      preferredReadingMode: source.preferredReadingMode,
+    );
+    _books.add(copy);
+    _emit();
+    return copy;
   }
 
   @override

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../core/models/book.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/book_visuals.dart';
+import 'shelf_motion.dart';
 
 const _months = [
   'Jan',
@@ -159,173 +160,180 @@ class _BookCardState extends State<BookCard> {
                 SizedBox(
                   width: widget.width,
                   height: widget.width * 1.5,
-                  child: AnimatedScale(
-                    scale: _pressed ? 0.98 : (showHover ? 1.04 : 1),
-                    alignment: Alignment.bottomCenter,
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 140),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      clipBehavior: Clip.none,
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(5),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black45,
-                                blurRadius: 10,
-                                offset: Offset(4, 5),
-                              ),
-                            ],
-                          ),
-                          child: CustomPaint(
-                            painter: _PageEdgesPainter(pageEdge),
-                          ),
-                        ),
-                        Positioned(
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: spineWidth + pageEdge,
-                          child: DecoratedBox(
+                  child: BookPullOut(
+                    selected: widget.selected,
+                    child: AnimatedScale(
+                      scale: _pressed ? 0.98 : (showHover ? 1.04 : 1),
+                      alignment: Alignment.bottomCenter,
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 140),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        clipBehavior: Clip.none,
+                        children: [
+                          DecoratedBox(
                             decoration: BoxDecoration(
-                              borderRadius: const BorderRadius.horizontal(
-                                left: Radius.circular(5),
-                              ),
-                              gradient: LinearGradient(
-                                colors: [
-                                  Color.lerp(spineColor, Colors.black, 0.55)!,
-                                  spineColor,
-                                  Color.lerp(spineColor, Colors.black, 0.3)!,
-                                ],
-                              ),
+                              borderRadius: BorderRadius.circular(5),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black45,
+                                  blurRadius: 10,
+                                  offset: Offset(4, 5),
+                                ),
+                              ],
+                            ),
+                            child: CustomPaint(
+                              painter: _PageEdgesPainter(pageEdge),
                             ),
                           ),
-                        ),
-                        if (spineWidth >= 13)
                           Positioned(
                             left: 0,
-                            top: 12,
-                            bottom: 12,
-                            width: spineWidth,
-                            child: RotatedBox(
-                              quarterTurns: 1,
-                              child: Center(
-                                child: Text(
-                                  book.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textScaler: TextScaler.noScaling,
-                                  style: TextStyle(
-                                    color: ThemeData.estimateBrightnessForColor(
-                                              spineColor,
-                                            ) ==
-                                            Brightness.dark
-                                        ? Colors.white
-                                        : Colors.black87,
-                                    fontSize: (spineWidth * 0.62).clamp(
-                                      8.0,
-                                      11.0,
-                                    ),
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          left: spineWidth,
-                          top: 0,
-                          right: pageEdge,
-                          bottom: pageEdge,
-                          child: ExcludeSemantics(
-                            child: Hero(
-                              tag: bookCoverHeroTag(book.id),
-                              child: BookCoverView(
-                                book: book,
-                                width: faceWidth,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (widget.selected || _focused)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(5),
-                                  border: Border.all(
-                                    color: palette.accent,
-                                    width: widget.selected ? 3 : 2,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (widget.selected)
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: CircleAvatar(
-                              radius: 12,
-                              backgroundColor: palette.accent,
-                              child: const Icon(
-                                Icons.check,
-                                size: 16,
-                                color: Colors.black87,
-                              ),
-                            ),
-                          ),
-                        if (showHover)
-                          Positioned(
-                            left: 0,
-                            right: 0,
+                            top: 0,
                             bottom: 0,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [Colors.transparent, Colors.black87],
+                            width: spineWidth + pageEdge,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: const BorderRadius.horizontal(
+                                  left: Radius.circular(5),
                                 ),
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Open',
-                                    color: Colors.white,
-                                    icon: const Icon(Icons.menu_book),
-                                    onPressed: widget.onOpen,
-                                  ),
-                                  Builder(
-                                    builder: (ctx) => IconButton(
-                                      tooltip: 'More options',
-                                      color: Colors.white,
-                                      icon: const Icon(Icons.more_vert),
-                                      onPressed: () {
-                                        final box =
-                                            ctx.findRenderObject() as RenderBox;
-                                        widget.onContextMenu(
-                                          box.localToGlobal(
-                                            box.size.center(Offset.zero),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color.lerp(spineColor, Colors.black, 0.55)!,
+                                    spineColor,
+                                    Color.lerp(spineColor, Colors.black, 0.3)!,
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                      ],
+                          if (spineWidth >= 13)
+                            Positioned(
+                              left: 0,
+                              top: 12,
+                              bottom: 12,
+                              width: spineWidth,
+                              child: RotatedBox(
+                                quarterTurns: 1,
+                                child: Center(
+                                  child: Text(
+                                    book.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textScaler: TextScaler.noScaling,
+                                    style: TextStyle(
+                                      color:
+                                          ThemeData.estimateBrightnessForColor(
+                                                    spineColor,
+                                                  ) ==
+                                                  Brightness.dark
+                                              ? Colors.white
+                                              : Colors.black87,
+                                      fontSize: (spineWidth * 0.62).clamp(
+                                        8.0,
+                                        11.0,
+                                      ),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            left: spineWidth,
+                            top: 0,
+                            right: pageEdge,
+                            bottom: pageEdge,
+                            child: ExcludeSemantics(
+                              child: Hero(
+                                tag: bookCoverHeroTag(book.id),
+                                child: BookCoverView(
+                                  book: book,
+                                  width: faceWidth,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (widget.selected || _focused)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(5),
+                                    border: Border.all(
+                                      color: palette.accent,
+                                      width: widget.selected ? 3 : 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (widget.selected)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: CircleAvatar(
+                                radius: 12,
+                                backgroundColor: palette.accent,
+                                child: const Icon(
+                                  Icons.check,
+                                  size: 16,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                            ),
+                          if (showHover)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 2,
+                                ),
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.transparent,
+                                      Colors.black87
+                                    ],
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Open',
+                                      color: Colors.white,
+                                      icon: const Icon(Icons.menu_book),
+                                      onPressed: widget.onOpen,
+                                    ),
+                                    Builder(
+                                      builder: (ctx) => IconButton(
+                                        tooltip: 'More options',
+                                        color: Colors.white,
+                                        icon: const Icon(Icons.more_vert),
+                                        onPressed: () {
+                                          final box = ctx.findRenderObject()
+                                              as RenderBox;
+                                          widget.onContextMenu(
+                                            box.localToGlobal(
+                                              box.size.center(Offset.zero),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

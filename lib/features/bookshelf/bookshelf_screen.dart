@@ -13,8 +13,20 @@ import '../library/library_tools_screen.dart';
 import '../../data/storage/txt_repositories.dart';
 import 'bookshelf_providers.dart';
 import 'cover_editor.dart';
+import 'selected_book_panel.dart';
+import 'shelf_motion.dart';
 
-enum _BookAction { open, select, info, rename, customize, export, delete }
+enum _BookAction {
+  open,
+  edit,
+  select,
+  info,
+  rename,
+  customize,
+  duplicate,
+  export,
+  delete,
+}
 
 class BookshelfScreen extends ConsumerStatefulWidget {
   const BookshelfScreen({super.key});
@@ -27,6 +39,13 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
   static const double _wideBreakpoint = 900;
   final _search = TextEditingController();
   bool _opening = false;
+
+  /// Books whose duplication is in flight (blocks repeated taps/clicks).
+  final _duplicating = <String>{};
+
+  /// Books that already played their entrance. Kept here, not in the cards,
+  /// so returning from the reader, sorting or scrolling never replays it.
+  final _entered = <String>{};
 
   @override
   void dispose() {
@@ -56,6 +75,11 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
     }
   }
 
+  /// Edit uses the same guarded opener as Open, so there is only ever one
+  /// reader route. The reader opens in edit mode by default
+  /// (`ReaderController.mode == ReaderMode.edit`).
+  Future<void> _editBook(Book book) => _openBook(book);
+
   void _onCardTap(Book book) {
     final ctrl = ref.read(shelfControllerProvider.notifier);
     final selecting = ref.read(shelfControllerProvider).selecting;
@@ -76,6 +100,7 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
         ref.read(shelfControllerProvider).selectedIds.contains(book.id);
     final entries = <(_BookAction, IconData, String)>[
       (_BookAction.open, Icons.menu_book_outlined, 'Open'),
+      (_BookAction.edit, Icons.edit_outlined, 'Edit'),
       (
         _BookAction.select,
         selected ? Icons.check_box_outline_blank : Icons.check_box_outlined,
@@ -84,6 +109,7 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
       (_BookAction.info, Icons.info_outline, 'Book info'),
       (_BookAction.rename, Icons.drive_file_rename_outline, 'Rename'),
       (_BookAction.customize, Icons.palette_outlined, 'Customize cover'),
+      (_BookAction.duplicate, Icons.copy_outlined, 'Duplicate'),
       if (ref.read(bookshelfActionsProvider) is T2Actions)
         (_BookAction.export, Icons.ios_share_outlined, 'Export as ZIP'),
       (_BookAction.delete, Icons.delete_outline, 'Delete'),
@@ -153,10 +179,18 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
       );
     }
     if (choice == null || !mounted) return;
+    await _runAction(choice, book);
+  }
+
+  /// The single implementation of every book action. The context menu, the
+  /// bottom sheet and the selected-book panel all call this.
+  Future<void> _runAction(_BookAction action, Book book) async {
     final ctrl = ref.read(shelfControllerProvider.notifier);
-    switch (choice) {
+    switch (action) {
       case _BookAction.open:
-        _openBook(book);
+        await _openBook(book);
+      case _BookAction.edit:
+        await _editBook(book);
       case _BookAction.select:
         ctrl.toggleSelect(book.id);
       case _BookAction.info:
@@ -165,12 +199,74 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
         await _rename(book);
       case _BookAction.customize:
         await _customize(book);
+      case _BookAction.duplicate:
+        await _duplicate(book);
       case _BookAction.export:
         final a = ref.read(bookshelfActionsProvider);
         if (a is T2Actions) await a.exportBookAsZip(context, book);
       case _BookAction.delete:
         await _confirmDelete([book]);
     }
+  }
+
+  /// Real duplication through the repository (new id, copied pages, theme and
+  /// cover). The shelf only guards against repeated taps and reports the result.
+  Future<void> _duplicate(Book book) async {
+    if (_duplicating.contains(book.id)) return;
+    setState(() => _duplicating.add(book.id));
+    Book? copy;
+    try {
+      await _storageOp(() async {
+        copy = await ref.read(bookRepositoryProvider).duplicateBook(book.id);
+      });
+    } finally {
+      if (mounted) setState(() => _duplicating.remove(book.id));
+    }
+    final created = copy;
+    if (created == null || !mounted) return;
+    ref.read(shelfControllerProvider.notifier).selectOnly(created.id);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Created "${created.title}"'),
+        action: SnackBarAction(
+          label: 'Rename',
+          onPressed: () => _rename(created),
+        ),
+      ),
+    );
+  }
+
+  List<BookActionSpec> _panelActions(Book book) {
+    final exportable = ref.read(bookshelfActionsProvider) is T2Actions;
+    BookActionSpec spec(
+      _BookAction a,
+      String id,
+      String label,
+      IconData icon, {
+      bool destructive = false,
+      bool enabled = true,
+    }) =>
+        BookActionSpec(
+          id: id,
+          label: label,
+          icon: icon,
+          destructive: destructive,
+          onPressed: enabled ? () => _runAction(a, book) : null,
+        );
+    return [
+      spec(_BookAction.open, 'open', 'Open', Icons.menu_book_outlined),
+      spec(_BookAction.edit, 'edit', 'Edit', Icons.edit_outlined),
+      spec(_BookAction.rename, 'rename', 'Rename',
+          Icons.drive_file_rename_outline),
+      spec(_BookAction.customize, 'customize', 'Customize cover',
+          Icons.palette_outlined),
+      spec(_BookAction.duplicate, 'duplicate', 'Duplicate', Icons.copy_outlined,
+          enabled: !_duplicating.contains(book.id)),
+      if (exportable)
+        spec(_BookAction.export, 'export', 'Export', Icons.ios_share_outlined),
+      spec(_BookAction.delete, 'delete', 'Delete', Icons.delete_outline,
+          destructive: true),
+    ];
   }
 
   Future<void> _customize(Book book) async {
@@ -301,13 +397,17 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
     final wide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
     final palette = ShelfPalette.of(context);
     final visible = books.valueOrNull ?? const <Book>[];
+    final selectedBooks =
+        (ref.watch(booksStreamProvider).valueOrNull ?? const <Book>[])
+            .where((b) => shelf.selectedIds.contains(b.id))
+            .toList();
+    // The contextual panel is for exactly one selected book.
+    final single = selectedBooks.length == 1 && shelf.selectedIds.length == 1
+        ? selectedBooks.first
+        : null;
 
     final PreferredSizeWidget appBar;
     if (shelf.selecting) {
-      final selectedBooks =
-          (ref.watch(booksStreamProvider).valueOrNull ?? const <Book>[])
-              .where((b) => shelf.selectedIds.contains(b.id))
-              .toList();
       appBar = AppBar(
         leading: IconButton(
           tooltip: 'Clear selection',
@@ -424,6 +524,20 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
                   label: const Text('New Book'),
                 )
               : null,
+          bottomNavigationBar: AnimatedSize(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.bottomCenter,
+            child: single == null
+                ? const SizedBox(width: double.infinity)
+                : SelectedBookPanel(
+                    key: ValueKey('panel:${single.id}'),
+                    book: single,
+                    actions: _panelActions(single),
+                  ),
+          ),
           body: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -432,35 +546,40 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
                 colors: [palette.wallTop, palette.wallBottom],
               ),
             ),
-            child: Column(
+            child: Stack(
               children: [
-                _toolbar(shelf, ctrl, wide),
-                Expanded(
-                  child: books.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Could not load your library: ${describeStorageError(e)}',
-                            textAlign: TextAlign.center,
+                Column(
+                  children: [
+                    _toolbar(shelf, ctrl, wide),
+                    Expanded(
+                      child: books.when(
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (e, _) => Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Could not load your library: ${describeStorageError(e)}',
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton(
+                                onPressed: () =>
+                                    ref.invalidate(booksStreamProvider),
+                                child: const Text('Try again'),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 12),
-                          OutlinedButton(
-                            onPressed: () =>
-                                ref.invalidate(booksStreamProvider),
-                            child: const Text('Try again'),
-                          ),
-                        ],
+                        ),
+                        data: (list) => list.isEmpty
+                            ? _emptyState(shelf.query.isNotEmpty, actions)
+                            : _shelf(list, shelf, ctrl, wide),
                       ),
                     ),
-                    data: (list) => list.isEmpty
-                        ? _emptyState(shelf.query.isNotEmpty, actions)
-                        : _shelf(list, shelf, ctrl, wide),
-                  ),
+                  ],
                 ),
+                const Positioned.fill(child: ShelfAmbientLight()),
               ],
             ),
           ),
@@ -598,13 +717,50 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
     );
   }
 
+  /// One book on the shelf: entrance wrapper + card. Only books that have not
+  /// entered yet animate (staggered over the first three rows); everything
+  /// else is created at rest.
+  Widget _bookEntry(
+    Book b,
+    int index,
+    int cols,
+    double cardW,
+    ShelfState shelf,
+  ) {
+    final staggered = index < cols * 3;
+    return BookEntrance(
+      key: ValueKey('entrance:${b.id}'),
+      play: !_entered.contains(b.id),
+      delay: Duration(milliseconds: staggered ? 40 * math.min(index, 12) : 0),
+      onStarted: () => _entered.add(b.id),
+      child: BookCard(
+        key: ValueKey(b.id),
+        book: b,
+        width: cardW,
+        desktop: _desktop,
+        selected: shelf.selectedIds.contains(b.id),
+        onTap: () => _onCardTap(b),
+        onDoubleTap: () => _openBook(b),
+        onOpen: () => _openBook(b),
+        onContextMenu: (pos) {
+          // Desktop: right-click targets the clicked book, so the panel and
+          // the menu agree. Android keeps long-press -> menu -> "Select".
+          final current = ref.read(shelfControllerProvider).selectedIds;
+          if (_desktop && !current.contains(b.id)) {
+            ref.read(shelfControllerProvider.notifier).selectOnly(b.id);
+          }
+          _showContextMenu(b, pos);
+        },
+      ),
+    );
+  }
+
   Widget _shelf(
     List<Book> books,
     ShelfState shelf,
     ShelfController ctrl,
     bool wide,
   ) {
-    final desktop = _desktop;
     return LayoutBuilder(
       builder: (context, box) {
         const gap = 20.0;
@@ -629,18 +785,8 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
                 hPad: pad,
                 gap: gap,
                 children: [
-                  for (final b in slice)
-                    BookCard(
-                      key: ValueKey(b.id),
-                      book: b,
-                      width: cardW,
-                      desktop: desktop,
-                      selected: shelf.selectedIds.contains(b.id),
-                      onTap: () => _onCardTap(b),
-                      onDoubleTap: () => _openBook(b),
-                      onOpen: () => _openBook(b),
-                      onContextMenu: (pos) => _showContextMenu(b, pos),
-                    ),
+                  for (var i = 0; i < slice.length; i++)
+                    _bookEntry(slice[i], row * cols + i, cols, cardW, shelf),
                 ],
               );
             },
