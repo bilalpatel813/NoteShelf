@@ -27,6 +27,18 @@ import 'cover_editor.dart';
 /// the error so the user can retry.
 typedef CreateBook = Future<Book> Function(NewBookRequest request);
 
+/// A storage folder chosen by the user: the ref the store needs (a Windows
+/// path or an Android SAF URI) and a name that is safe to show.
+class PickedFolder {
+  const PickedFolder({required this.ref, required this.label});
+  final String ref;
+  final String label;
+}
+
+/// Opens the platform folder picker and validates the pick. Null = cancelled;
+/// throws when the folder cannot be used (the wizard shows the message).
+typedef FolderPicker = Future<PickedFolder?> Function();
+
 enum WizardStep {
   details('Details'),
   theme('Theme'),
@@ -44,6 +56,7 @@ Future<Book?> showNewBookWizard(
   BuildContext context, {
   required CreateBook onCreate,
   Future<String?> Function()? pickImage,
+  FolderPicker? pickFolder,
   List<String> subjectSuggestions = const [],
   String Function(Object error)? describeError,
 }) =>
@@ -53,6 +66,7 @@ Future<Book?> showNewBookWizard(
         builder: (_) => NewBookWizard(
           onCreate: onCreate,
           pickImage: pickImage,
+          pickFolder: pickFolder,
           subjectSuggestions: subjectSuggestions,
           describeError: describeError,
         ),
@@ -72,12 +86,17 @@ class NewBookWizard extends StatefulWidget {
     super.key,
     required this.onCreate,
     this.pickImage,
+    this.pickFolder,
     this.subjectSuggestions = const [],
     this.describeError,
   });
 
   final CreateBook onCreate;
   final Future<String?> Function()? pickImage;
+
+  /// When set, the preview step offers a storage-location choice. Null keeps
+  /// the app's own storage with no extra UI.
+  final FolderPicker? pickFolder;
   final List<String> subjectSuggestions;
   final String Function(Object error)? describeError;
 
@@ -102,6 +121,11 @@ class _NewBookWizardState extends State<NewBookWizard> {
   String? _createError;
   bool _creating = false;
   bool _pickingArtwork = false;
+
+  /// Chosen storage folder (null = app storage) and any picker error.
+  PickedFolder? _folder;
+  String? _folderError;
+  bool _pickingFolder = false;
 
   @override
   void dispose() {
@@ -145,7 +169,90 @@ class _NewBookWizardState extends State<NewBookWizard> {
         coverColorValue: _cover.color,
         coverImagePath: _cover.image,
         design: _design,
+        parentFolderRef: _folder?.ref,
       );
+
+  Future<void> _chooseFolder() async {
+    final pick = widget.pickFolder;
+    if (pick == null || _pickingFolder || _creating) return;
+    setState(() {
+      _pickingFolder = true;
+      _folderError = null;
+    });
+    try {
+      final f = await pick();
+      if (!mounted) return;
+      // Cancelling keeps whatever was chosen before.
+      if (f != null) setState(() => _folder = f);
+    } catch (e) {
+      if (!mounted) return;
+      // A folder that cannot be used is reported; the previous choice stays
+      // and nothing falls back to another place on its own.
+      setState(() => _folderError = (widget.describeError ?? _defaultError)(e));
+    } finally {
+      if (mounted) setState(() => _pickingFolder = false);
+    }
+  }
+
+  Widget _locationCard() {
+    final theme = Theme.of(context);
+    return Card(
+      key: const ValueKey('wizard-location'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.folder_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Stored in: ${_folder?.label ?? 'App storage (default)'}',
+                    key: const ValueKey('wizard-location-label'),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            if (_folderError != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                '${_folderError!} Choose another folder, or use app storage.',
+                key: const ValueKey('wizard-location-error'),
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const ValueKey('wizard-choose-folder'),
+                  onPressed: _pickingFolder || _creating ? null : _chooseFolder,
+                  icon: const Icon(Icons.folder_open),
+                  label: const Text('Choose folder…'),
+                ),
+                if (_folder != null || _folderError != null)
+                  TextButton(
+                    key: const ValueKey('wizard-use-app-storage'),
+                    onPressed: _creating
+                        ? null
+                        : () => setState(() {
+                              _folder = null;
+                              _folderError = null;
+                            }),
+                    child: const Text('Use app storage'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   // ------------------------------------------------------------- navigation
 
@@ -346,7 +453,12 @@ class _NewBookWizardState extends State<NewBookWizard> {
               else
                 FilledButton.icon(
                   key: const ValueKey('wizard-create'),
-                  onPressed: (_creating || _pickingArtwork) ? null : _create,
+                  onPressed: (_creating ||
+                          _pickingArtwork ||
+                          _pickingFolder ||
+                          _folderError != null)
+                      ? null
+                      : _create,
                   icon: _creating
                       ? const SizedBox(
                           width: 16,
@@ -588,6 +700,10 @@ class _NewBookWizardState extends State<NewBookWizard> {
             },
           ),
         ),
+        if (widget.pickFolder != null) ...[
+          const SizedBox(height: 16),
+          _locationCard(),
+        ],
         const SizedBox(height: 12),
         Text(
           'Preview only. Nothing is saved until you create the book.',

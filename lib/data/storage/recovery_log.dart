@@ -26,6 +26,7 @@ enum RecoveryKind {
   booksRestored,
   restoreRolledBack,
   bookRelinked,
+  bookRelocated,
   repairApplied,
 }
 

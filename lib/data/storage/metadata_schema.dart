@@ -24,6 +24,7 @@ const Set<String> knownMetaKeys = {
   'title',
   'subject',
   'createdAt',
+  'modifiedAt',
   'cover',
   'lastOpenedPage',
   'lastOpenedAt',

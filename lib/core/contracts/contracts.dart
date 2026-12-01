@@ -23,6 +23,7 @@ class NewBookRequest {
     this.coverColorValue = 0xFF7A2E2E,
     this.coverImagePath,
     this.design,
+    this.parentFolderRef,
   });
 
   final String title;
@@ -33,6 +34,14 @@ class NewBookRequest {
   /// Theme and cover design chosen at creation (null = legacy plain cover).
   /// Persisted together with the book in a single write.
   final BookDesign? design;
+
+  /// Where the book's data is stored. Null = the app's own library (the
+  /// default). Otherwise a folder picked by the user (a Windows path or an
+  /// Android SAF tree/document URI): a NEW sub-folder is created inside it and
+  /// the book lives there. Existing content in the picked folder is never
+  /// touched, and if the folder cannot be written creation fails - the book is
+  /// never silently stored somewhere else.
+  final String? parentFolderRef;
 }
 
 abstract interface class BookRepository {

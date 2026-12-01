@@ -100,6 +100,7 @@ class T2Actions implements BookshelfActions {
       context,
       onCreate: _repo.createBook,
       pickImage: _repo.platform?.pickCoverImage,
+      pickFolder: _repo.platform == null ? null : _pickBookFolder,
       subjectSuggestions: subjects,
       describeError: describeStorageError,
     );
@@ -228,6 +229,101 @@ class T2Actions implements BookshelfActions {
       if (context.mounted) _snack(context, 'Reconnected "${book.title}"');
     });
     return ok;
+  }
+
+  // ---------------------------------------------------------------- location
+
+  /// Folder picker for "where should this book be stored". Validates the pick
+  /// (permission, writability) BEFORE returning it, so a denied or unusable
+  /// folder is reported at once and never silently replaced by another place.
+  /// Returns null when the user cancels; throws a [StorageException] otherwise.
+  Future<PickedFolder?> _pickBookFolder() async {
+    final platform = _repo.platform!;
+    final ref = await platform.pickFolder();
+    if (ref == null) return null;
+    await _repo.store.validateBookDestination(ref);
+    final label = await _repo.store.backend.displayName(ref);
+    return PickedFolder(ref: ref, label: label);
+  }
+
+  /// "Change storage location": pick a folder (or move back into app
+  /// storage), confirm, then run the store's verified relocation.
+  Future<void> changeBookLocation(BuildContext context, Book book) async {
+    final store = _repo.store;
+    final current = await store.locationLabel(book.id);
+    final linked =
+        (await store.locations()).any((l) => l.book.id == book.id && l.linked);
+    if (!context.mounted) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Change storage location'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: Text('Currently stored in: $current'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'folder'),
+            child: const ListTile(
+              leading: Icon(Icons.folder_open),
+              title: Text('Choose a folder…'),
+              subtitle: Text(
+                'The book is copied there and checked before anything changes.',
+              ),
+            ),
+          ),
+          if (linked)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, 'internal'),
+              child: const ListTile(
+                leading: Icon(Icons.phone_android),
+                title: Text('Move into app storage'),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+
+    String? destRef;
+    String destLabel = 'app storage';
+    if (choice == 'folder') {
+      PickedFolder? picked;
+      await _guarded(context, () async => picked = await _pickBookFolder());
+      final f = picked;
+      if (f == null || !context.mounted) return;
+      destRef = f.ref;
+      destLabel = f.label;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Move this book?'),
+        content: Text(
+          '"${book.title}" will be copied to $destLabel and verified. '
+          'Your current copy stays in place until the new one is confirmed'
+          '${linked ? '' : ', then goes to Trash'}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Move'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await _guarded(context, () async {
+      final r = await store.relocateBook(book.id, destParentRef: destRef);
+      if (!context.mounted) return;
+      final extra = r.cleanupMessage == null ? '' : ' ${r.cleanupMessage}';
+      _snack(context, 'Moved "${book.title}" to $destLabel.$extra');
+    });
   }
 
   // ---------------------------------------------------------------- helpers

@@ -382,6 +382,33 @@ class RelinkNeedsConfirmation extends StorageException {
       : super(StorageErrorKind.invalidData, message, ref: ref);
 }
 
+/// What happened to the old copy after a verified relocation.
+enum RelocationCleanup {
+  /// The old app-private folder is in Trash (restorable for 30 days).
+  movedToTrash,
+
+  /// The user's own linked folder was not touched.
+  leftInPlace,
+
+  /// The move succeeded but the old copy could not be removed.
+  failed,
+}
+
+class RelocationResult {
+  const RelocationResult({
+    required this.book,
+    required this.oldRef,
+    required this.cleanup,
+    this.cleanupMessage,
+  });
+
+  /// The book at its new, verified location.
+  final Book book;
+  final String oldRef;
+  final RelocationCleanup cleanup;
+  final String? cleanupMessage;
+}
+
 // ===========================================================================
 // Internals
 // ===========================================================================
@@ -420,14 +447,20 @@ class _Entry {
   });
 
   Book book; // book.folderRef is the resolved folder ref
-  final bool linked;
-  final String? internalName;
+  /// Mutable only so [BookStore.relocateBook] can switch the authoritative
+  /// location after a verified copy.
+  bool linked;
+  String? internalName;
   String? coverName; // relative file name inside the folder
   bool metaLoaded = false;
   List<_Page> pages = [];
   Map<String, StorageEntry> stats = {};
   FontSettings fonts = const FontSettings();
   DateTime? createdAt;
+
+  /// Last time booknotes.json itself was written (structure, title, cover...).
+  /// Page text edits only touch the page file; see [BookStore.lastModified].
+  DateTime? modifiedAt;
   BookAccess access = BookAccess.ok;
 
   /// Phase 3: the metadata on disk was written by a newer NoteShelf. It is
@@ -1053,6 +1086,8 @@ class BookStore {
     e.fonts = FontSettings.fromJson(j['fontSettings']);
     if (j['createdAt'] is String)
       e.createdAt = DateTime.tryParse(j['createdAt'] as String);
+    if (j['modifiedAt'] is String)
+      e.modifiedAt = DateTime.tryParse(j['modifiedAt'] as String);
 
     final seenIds = <String>{};
     final seenFiles = <String>{};
@@ -1138,6 +1173,7 @@ class BookStore {
       'title': b.title,
       'subject': b.subject,
       'createdAt': (e.createdAt ?? _now()).toIso8601String(),
+      'modifiedAt': _now().toIso8601String(),
       'cover': {...b.cover.toJson(), 'imagePath': e.coverName},
       'lastOpenedPage': b.lastOpenedPage,
       'lastOpenedAt': b.lastOpenedAt?.toIso8601String(),
@@ -1155,6 +1191,7 @@ class BookStore {
       overwrite: true,
     );
     e.createdAt ??= _now();
+    e.modifiedAt = _now();
   }
 
   /// Persists metadata + registry and notifies the shelf.
@@ -1334,12 +1371,17 @@ class BookStore {
             'A title is required',
           );
         }
-        final taken = await _lowerNames(booksRoot);
+        // Chosen location: validated first, never replaced by a different one.
+        // If it cannot be used the error surfaces and nothing is created.
+        final parent = request.parentFolderRef;
+        if (parent != null) await _validateDestinationParent(parent);
+        final parentRef = parent ?? booksRoot;
+        final taken = await _lowerNames(parentRef);
         final folderName = uniqueName(
           sanitizeFileStem(title, fallback: 'Book'),
           taken,
         );
-        final ref = await backend.createFolder(booksRoot, folderName);
+        final ref = await backend.createFolder(parentRef, folderName);
         try {
           final e = _Entry(
             book: Book(
@@ -1355,8 +1397,8 @@ class BookStore {
               ),
               pageCount: 1,
             ),
-            linked: false,
-            internalName: folderName,
+            linked: parent != null,
+            internalName: parent == null ? folderName : null,
           )..metaLoaded = true;
           e.createdAt = _now();
           e.coverName = await _importCover(ref, request.coverImagePath);
@@ -1393,7 +1435,10 @@ class BookStore {
   /// Not copied: the source's folder/ownership refs, last-opened state,
   /// unknown extra metadata keys, temporary files, edit-conflict state and
   /// recovery notes. A failure removes the half-written folder.
-  Future<Book> duplicateBook(String bookId, {String? title}) =>
+  Future<Book> duplicateBook(
+    String bookId, {
+    String? title,
+  }) =>
       _lock.run(() async {
         final src = _entry(bookId);
         await _sync(src);
@@ -1418,9 +1463,7 @@ class BookStore {
               subject: src.book.subject,
               folderRef: ref,
               cover: BookCoverRef(
-                colorValue: color,
-                design: src.book.cover.design,
-              ),
+                  colorValue: color, design: src.book.cover.design),
               preferredReadingMode: src.book.preferredReadingMode,
             ),
             linked: false,
@@ -1912,6 +1955,289 @@ class BookStore {
         await _afterChange(e);
         return e.book;
       });
+
+  // ------------------------------------------------------------ location
+
+  /// When the book last changed: the newest of its metadata write time and its
+  /// page files' modification times (page edits do not rewrite the metadata,
+  /// so autosave stays one small write).
+  Future<DateTime?> lastModified(String bookId) => _lock.run(() async {
+        final e = _entry(bookId);
+        var latest = e.modifiedAt;
+        for (final pg in e.pages) {
+          final m = (await backend.stat(e.ref, pg.fileName))?.modified;
+          if (m != null && (latest == null || m.isAfter(latest))) latest = m;
+        }
+        return latest;
+      });
+
+  /// Human-readable current location: "App storage" for the BookNotes
+  /// library, otherwise the folder's display name.
+  Future<String> locationLabel(String bookId) => _lock.run(() async {
+        final e = _entry(bookId);
+        if (!e.linked) return 'App storage';
+        try {
+          return await backend.displayName(e.ref);
+        } on StorageException {
+          return e.ref;
+        }
+      });
+
+  /// Checks that [parentRef] can hold a book: it exists, is a folder, can be
+  /// read and written (a SAF grant that was revoked fails here), is not the
+  /// BookNotes library itself, and is not itself a book folder. Throws a
+  /// [StorageException] with a user-presentable message. Creates nothing
+  /// except a short-lived probe file that the backend removes again.
+  Future<void> validateBookDestination(String parentRef) =>
+      _validateDestinationParent(parentRef);
+
+  bool _isSameOrInside(String child, String parent) {
+    if (isSafRef(child) || isSafRef(parent)) {
+      // SAF document ids encode '/' as %2F; best effort, never a file path.
+      return child == parent ||
+          child.startsWith('$parent%2F') ||
+          child.startsWith('$parent/');
+    }
+    return p.equals(child, parent) || p.isWithin(parent, child);
+  }
+
+  Future<void> _validateDestinationParent(String parentRef) async {
+    if (_isSameOrInside(parentRef, libraryRoot)) {
+      throw StorageException(
+        StorageErrorKind.invalidData,
+        'Choose a folder outside the BookNotes library. '
+        'To keep a book in the library, choose app storage instead.',
+        ref: parentRef,
+      );
+    }
+    await backend.checkAccess(parentRef, write: true);
+    if (await backend.stat(parentRef, metaFileName) != null) {
+      throw StorageException(
+        StorageErrorKind.invalidData,
+        'That folder already is a book. Choose the folder that should '
+        'contain the book instead.',
+        ref: parentRef,
+      );
+    }
+  }
+
+  /// Moves a book's data to another location, transactionally:
+  ///
+  ///  1. validate the destination (writable, not the source, not inside it);
+  ///  2. create a NEW folder there (nothing existing is touched) and copy the
+  ///     pages, metadata and cover;
+  ///  3. verify every copied file byte for byte, the metadata id, and that the
+  ///     source did not change while copying;
+  ///  4. only then switch the authoritative reference (registry write);
+  ///  5. only then clean up the old copy.
+  ///
+  /// The old location stays authoritative until step 4 succeeds. Any failure
+  /// before or at the switch restores the old reference and removes only the
+  /// folder this call created. Runs under the store lock, so page saves,
+  /// renames and other writes for every book wait until it finishes; a save
+  /// queued during the move lands in the new location afterwards.
+  ///
+  /// [destParentRef] is a user-picked folder (a sub-folder is created in it),
+  /// or null to move a linked book back into the BookNotes library.
+  ///
+  /// Cleanup of the old copy: an app-private folder moves to Trash (kept 30
+  /// days, restorable); a user's linked folder is never deleted. A cleanup
+  /// failure is reported in the result and never undoes the verified move.
+  Future<RelocationResult> relocateBook(
+    String bookId, {
+    String? destParentRef,
+  }) =>
+      _lock.run(() async {
+        final e = _entry(bookId);
+        final toInternal = destParentRef == null;
+        final oldRef = e.ref;
+        final oldLinked = e.linked;
+        final oldInternalName = e.internalName;
+        final oldBook = e.book;
+
+        // 1. validate ------------------------------------------------------
+        if (toInternal && !oldLinked) {
+          throw StorageException(
+            StorageErrorKind.invalidData,
+            'This book is already stored in the BookNotes library.',
+            ref: oldRef,
+          );
+        }
+        if (!toInternal) {
+          if (_isSameOrInside(destParentRef, oldRef)) {
+            throw StorageException(
+              StorageErrorKind.invalidData,
+              'Choose a folder outside this book\'s current folder.',
+              ref: destParentRef,
+            );
+          }
+          await _validateDestinationParent(destParentRef);
+        }
+        // The source has to be readable or there is nothing to copy.
+        await backend.checkAccess(oldRef, write: false);
+        await _sync(e);
+        if (!e.metaNewer) {
+          try {
+            await _saveMeta(e); // make the metadata on disk current
+          } on StorageException catch (x) {
+            if (x.kind != StorageErrorKind.permissionDenied) rethrow;
+          }
+        }
+        final names = <String>[for (final pg in e.pages) pg.fileName];
+        if (await backend.stat(oldRef, metaFileName) != null) {
+          names.add(metaFileName);
+        }
+        final cover = e.coverName;
+        if (cover != null && await backend.stat(oldRef, cover) != null) {
+          names.add(cover);
+        }
+
+        // 2. copy into a brand-new folder ---------------------------------
+        final destRoot = toInternal ? booksRoot : destParentRef;
+        final folderName = uniqueName(
+          sanitizeFileStem(e.book.title, fallback: 'Book'),
+          await _lowerNames(destRoot),
+        );
+        final newRef = await backend.createFolder(destRoot, folderName);
+        final knownBefore = {for (final pg in e.pages) pg.id: _known[pg.id]};
+        var switched = false;
+        try {
+          final sizes = <String, int>{};
+          final copied = <String, Uint8List>{};
+          for (final n in names) {
+            final bytes =
+                Uint8List.fromList(await backend.readBytes(oldRef, n));
+            await backend.writeBytes(newRef, n, bytes);
+            copied[n] = bytes;
+            sizes[n] = bytes.length;
+          }
+
+          // 3. verify ------------------------------------------------------
+          for (final n in names) {
+            final back = await backend.readBytes(newRef, n);
+            if (!_sameBytes(back, copied[n]!)) {
+              throw StorageException(
+                StorageErrorKind.invalidData,
+                'The copy of "$n" did not match the original. '
+                'Nothing was changed.',
+                ref: newRef,
+              );
+            }
+            final src = await backend.stat(oldRef, n);
+            if (src == null || src.size != sizes[n]) {
+              throw StorageException(
+                StorageErrorKind.conflict,
+                '"$n" changed while the book was being moved. '
+                'Nothing was changed; try again.',
+                ref: oldRef,
+              );
+            }
+          }
+          if (await _peekMetaId(newRef) != e.book.id) {
+            throw StorageException(
+              StorageErrorKind.invalidData,
+              'The copied book could not be read back. Nothing was changed.',
+              ref: newRef,
+            );
+          }
+          await backend.checkAccess(newRef, write: true);
+
+          // 4. switch the reference ---------------------------------------
+          e.book = e.book.copyWith(folderRef: newRef);
+          e.linked = !toInternal;
+          e.internalName = toInternal ? folderName : null;
+          switched = true;
+          await _persistRegistry();
+          // Page mtimes differ in the copy; without this the next save of an
+          // open page would look like an outside edit.
+          final fresh = {
+            for (final f in await backend.list(newRef))
+              if (!f.isDirectory) f.name: f,
+          };
+          e.stats = fresh;
+          for (final pg in e.pages) {
+            _known[pg.id] =
+                fresh[pg.fileName]?.modified?.millisecondsSinceEpoch;
+          }
+        } catch (_) {
+          // Roll back: the old location was never touched.
+          e.book = oldBook;
+          e.linked = oldLinked;
+          e.internalName = oldInternalName;
+          _known
+            ..removeWhere((k, _) => knownBefore.containsKey(k))
+            ..addAll(knownBefore);
+          var registryRestored = !switched;
+          if (switched) {
+            try {
+              await _persistRegistry();
+              registryRestored = true;
+            } catch (_) {}
+          }
+          // Remove the folder THIS call created, but only when nothing on disk
+          // could still point at it.
+          if (registryRestored) {
+            try {
+              await backend.deleteFolder(newRef);
+            } catch (_) {}
+          }
+          rethrow;
+        }
+        e.access = BookAccess.ok;
+
+        // 5. clean up the old copy (never affects the verified move) --------
+        var cleanup = RelocationCleanup.leftInPlace;
+        String? cleanupMessage;
+        if (!oldLinked) {
+          try {
+            final stamp = _now().millisecondsSinceEpoch;
+            await backend.moveFolder(
+                oldRef, trashRoot, '$oldInternalName-$stamp');
+            cleanup = RelocationCleanup.movedToTrash;
+          } catch (x) {
+            cleanup = RelocationCleanup.failed;
+            cleanupMessage = 'The book was moved, but its old copy could not '
+                'be removed (${x is StorageException ? x.message : x}). '
+                'It is still in the library folder and may appear as an '
+                'unregistered folder in Library tools.';
+          }
+        } else {
+          cleanupMessage = 'Your original folder was left untouched.';
+          final shared =
+              _entries.any((o) => o.linked && o.ref.startsWith(oldRef)) ||
+                  newRef.startsWith(oldRef);
+          if (!shared) {
+            try {
+              await onFolderReleased?.call(oldRef);
+            } catch (_) {}
+          }
+        }
+        _note(
+          RecoveryKind.bookRelocated,
+          toInternal
+              ? 'Moved into the BookNotes library.'
+              : 'Moved to a chosen folder.',
+          entry: e,
+        );
+        try {
+          await _flushRecoveryLog();
+        } catch (_) {}
+        _emit();
+        return RelocationResult(
+          book: e.book,
+          oldRef: oldRef,
+          cleanup: cleanup,
+          cleanupMessage: cleanupMessage,
+        );
+      });
+
+  bool _sameBytes(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   // ------------------------------------------------------------ pages
 

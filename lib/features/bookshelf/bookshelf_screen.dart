@@ -25,6 +25,7 @@ enum _BookAction {
   customize,
   duplicate,
   export,
+  location,
   delete,
 }
 
@@ -112,6 +113,12 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
       (_BookAction.duplicate, Icons.copy_outlined, 'Duplicate'),
       if (ref.read(bookshelfActionsProvider) is T2Actions)
         (_BookAction.export, Icons.ios_share_outlined, 'Export as ZIP'),
+      if (ref.read(bookshelfActionsProvider) is T2Actions)
+        (
+          _BookAction.location,
+          Icons.drive_file_move_outline,
+          'Storage location…'
+        ),
       (_BookAction.delete, Icons.delete_outline, 'Delete'),
     ];
 
@@ -204,6 +211,9 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
       case _BookAction.export:
         final a = ref.read(bookshelfActionsProvider);
         if (a is T2Actions) await a.exportBookAsZip(context, book);
+      case _BookAction.location:
+        final a = ref.read(bookshelfActionsProvider);
+        if (a is T2Actions) await a.changeBookLocation(context, book);
       case _BookAction.delete:
         await _confirmDelete([book]);
     }
@@ -264,6 +274,9 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
           enabled: !_duplicating.contains(book.id)),
       if (exportable)
         spec(_BookAction.export, 'export', 'Export', Icons.ios_share_outlined),
+      if (exportable)
+        spec(_BookAction.location, 'location', 'Location',
+            Icons.drive_file_move_outline),
       spec(_BookAction.delete, 'delete', 'Delete', Icons.delete_outline,
           destructive: true),
     ];
