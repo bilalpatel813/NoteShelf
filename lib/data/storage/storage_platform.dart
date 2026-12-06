@@ -143,8 +143,9 @@ class StoragePlatform {
   /// result to writeDocument(overwrite: true).
   Future<String?> pickZipSaveTarget(String suggestedName) async {
     final saf = _saf;
-    if (saf != null)
+    if (saf != null) {
       return saf.pickCreateDocument(suggestedName, 'application/zip');
+    }
     final path = await FilePicker.platform.saveFile(
       dialogTitle: 'Export book as ZIP',
       fileName: suggestedName,

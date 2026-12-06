@@ -1,7 +1,6 @@
 // Backend edge cases: Windows lock retries, error mapping, atomic replace,
 // and the SAF backend driven through a mocked MethodChannel (no device).
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:booknotes/data/storage/io_backend.dart';
 import 'package:booknotes/data/storage/saf_backend.dart';
@@ -85,15 +84,15 @@ void main() {
     test('typed dart:io errors', () {
       const os = OSError('x', 0);
       expect(
-        IoBackend.mapError(PathNotFoundException('a', os), 'r').kind,
+        IoBackend.mapError(const PathNotFoundException('a', os), 'r').kind,
         StorageErrorKind.notFound,
       );
       expect(
-        IoBackend.mapError(PathAccessException('a', os), 'r').kind,
+        IoBackend.mapError(const PathAccessException('a', os), 'r').kind,
         StorageErrorKind.permissionDenied,
       );
       expect(
-        IoBackend.mapError(PathExistsException('a', os), 'r').kind,
+        IoBackend.mapError(const PathExistsException('a', os), 'r').kind,
         StorageErrorKind.alreadyExists,
       );
     });

@@ -1,7 +1,7 @@
 /// T3 - reader value types. No Flutter widgets, no storage access.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/storage/book_store.dart' show FontSettings;
 

@@ -34,8 +34,8 @@ void main() {
     });
 
     test('after() applies the argument first', () {
-      final shiftX = const Affine2(1, 0, 0, 1, 10, 0);
-      final doubleX = const Affine2(2, 0, 0, 1, 0, 0);
+      const shiftX = Affine2(1, 0, 0, 1, 10, 0);
+      const doubleX = Affine2(2, 0, 0, 1, 0, 0);
       final p = doubleX.after(shiftX).apply(const Offset(1, 0)); // (1+10)*2
       expect(p.dx, 22);
     });

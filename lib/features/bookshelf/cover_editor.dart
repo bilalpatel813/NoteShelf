@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/book.dart';
 import '../../core/models/book_design.dart';
@@ -143,7 +143,7 @@ class _CoverDesignFormState extends State<CoverDesignForm> {
           if (widget.showTheme) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<BookTheme>(
-              value: design.theme,
+              initialValue: design.theme,
               decoration: const InputDecoration(labelText: 'Theme'),
               items: [
                 for (final item in BookTheme.values)
@@ -182,7 +182,7 @@ class _CoverDesignFormState extends State<CoverDesignForm> {
           ),
           DropdownButtonFormField<CoverIcon>(
             key: ValueKey(design.icon),
-            value: design.icon,
+            initialValue: design.icon,
             decoration: const InputDecoration(labelText: 'Icon'),
             items: [
               for (final item in CoverIcon.values)
@@ -194,7 +194,7 @@ class _CoverDesignFormState extends State<CoverDesignForm> {
           ),
           DropdownButtonFormField<CoverDecoration>(
             key: ValueKey(design.decoration),
-            value: design.decoration,
+            initialValue: design.decoration,
             decoration: const InputDecoration(labelText: 'Border / decoration'),
             items: [
               for (final item in CoverDecoration.values)
@@ -206,7 +206,7 @@ class _CoverDesignFormState extends State<CoverDesignForm> {
           ),
           DropdownButtonFormField<BookTexture>(
             key: ValueKey(design.texture),
-            value: design.texture,
+            initialValue: design.texture,
             decoration: const InputDecoration(labelText: 'Texture'),
             items: [
               for (final item in BookTexture.values)

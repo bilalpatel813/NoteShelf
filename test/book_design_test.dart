@@ -15,7 +15,7 @@ import 'package:booknotes/features/reader/reader_controller.dart';
 import 'package:booknotes/features/reader/reader_models.dart';
 import 'package:booknotes/features/reader/reader_page_surface.dart';
 import 'package:booknotes/features/reader/reader_widgets.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -30,8 +30,9 @@ const book = Book(
 
 void main() {
   test('legacy covers and unknown design values have safe defaults', () {
-    expect(BookCoverRef.fromJson({'colorValue': 0xFF123456}).design, isNull);
-    final design = BookDesign.fromJson({
+    expect(
+        BookCoverRef.fromJson(const {'colorValue': 0xFF123456}).design, isNull);
+    final design = BookDesign.fromJson(const {
       'theme': 'future',
       'icon': 7,
       'bookmark': 'yes',

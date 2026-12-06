@@ -16,6 +16,7 @@ dependencies:
   archive: ^3.6.1   # keep on 3.x: ZipEncoder/ArchiveFile API used in book_transfer.dart
   uuid: ^4.5.1
 
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

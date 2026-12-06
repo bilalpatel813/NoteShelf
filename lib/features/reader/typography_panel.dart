@@ -2,7 +2,7 @@
 /// per book via ReaderController.setTypography -> BookStore.setFontSettings.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'reader_controller.dart';
 import 'reader_models.dart';

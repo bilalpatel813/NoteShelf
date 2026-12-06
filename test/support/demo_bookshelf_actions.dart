@@ -2,7 +2,7 @@
 import 'package:booknotes/core/contracts/contracts.dart';
 import 'package:booknotes/core/models/book.dart';
 import 'package:booknotes/features/bookshelf/bookshelf_providers.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class DemoBookshelfActions implements BookshelfActions {

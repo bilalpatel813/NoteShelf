@@ -518,9 +518,9 @@ class LibraryBackupService {
     final fatal = <String>[];
     final warnings = <String>[];
     if (archive.files.length > _maxBackupEntries) {
-      return _Opened(
-        const BackupValidation(fatal: ['The archive has too many files.']),
-        const {},
+      return const _Opened(
+        BackupValidation(fatal: ['The archive has too many files.']),
+        {},
       );
     }
     final files = <String, ArchiveFile>{};
@@ -799,7 +799,7 @@ class LibraryBackupService {
         RecoveryKind.booksRestored,
         'Restored ${committed.length} book(s) from a backup.',
       );
-      onProgress?.call(OperationProgress('Done', 1, 1));
+      onProgress?.call(const OperationProgress('Done', 1, 1));
       return RestoreResult(
         restored: [for (final c in committed) c.book],
         replacedCount: committed.where((c) => c.replacedTrashId != null).length,

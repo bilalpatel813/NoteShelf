@@ -7,7 +7,7 @@ import 'package:booknotes/features/reader/animation/page_curl_painter.dart';
 import 'package:booknotes/features/reader/animation/page_turn_animator.dart';
 import 'package:booknotes/features/reader/reader_models.dart';
 import 'package:booknotes/features/reader/reader_widgets.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _pageCount = 7; // odd: unfolded spreads are (1,2) (3,4) (5,6) (7,-)

@@ -18,7 +18,7 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 export '../reader_widgets.dart' show PageTurnAnimator, SlidePageTurnAnimator;
 import '../reader_models.dart' show ReaderLayout, SpreadMath;
@@ -200,7 +200,9 @@ class _PageTurnEngineState extends State<PageTurnEngine>
   void _start(int from, int to) {
     if (widget.scope.duration == Duration.zero ||
         !_size.isFinite ||
-        _size.isEmpty) return;
+        _size.isEmpty) {
+      return;
+    }
     _setMode();
     _from = from;
     _to = to;

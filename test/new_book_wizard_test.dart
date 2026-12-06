@@ -11,7 +11,7 @@ import 'package:booknotes/data/storage/t2_actions.dart';
 import 'package:booknotes/features/bookshelf/book_card.dart';
 import 'package:booknotes/features/bookshelf/new_book_wizard.dart';
 import 'package:booknotes/features/reader/reader_page_surface.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Book _bookFrom(NewBookRequest r) => Book(

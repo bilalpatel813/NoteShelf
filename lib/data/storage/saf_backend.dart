@@ -5,8 +5,6 @@
 ///    return). These are never file paths.
 library;
 
-import 'dart:typed_data';
-
 import 'package:flutter/services.dart';
 
 import 'storage_backend.dart';

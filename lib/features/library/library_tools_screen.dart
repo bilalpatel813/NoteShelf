@@ -3,7 +3,7 @@
 /// bookshelf's "More" menu; uses the app's normal theme and widgets.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/storage/book_store.dart';
@@ -186,8 +186,9 @@ class _IntegrityPanelState extends State<_IntegrityPanel> {
         ].join('\n'),
       );
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         await _info(context, 'Repair failed', describeStorageError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -663,9 +664,10 @@ class _TrashPanelState extends State<_TrashPanel> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok)));
       }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         await _info(
             context, 'Could not complete that', describeStorageError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -861,8 +863,9 @@ class _LinkedPanelState extends State<_LinkedPanel> {
         );
       }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         await _info(context, 'Could not reconnect', describeStorageError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

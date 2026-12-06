@@ -69,8 +69,9 @@ String sanitizeFileStem(
   if (s.length > maxLength) {
     var cut = maxLength;
     final unit = s.codeUnitAt(cut - 1);
-    if (unit >= 0xD800 && unit <= 0xDBFF)
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
       cut--; // do not split a surrogate pair
+    }
     s = s.substring(0, cut);
   }
   s = s.replaceAll(
@@ -98,8 +99,9 @@ class ParsedPageName {
 ParsedPageName parsePageFileName(String fileName) {
   var stem = fileName;
   final dot = stem.lastIndexOf('.');
-  if (dot > 0 && stem.substring(dot).toLowerCase() == '.txt')
+  if (dot > 0 && stem.substring(dot).toLowerCase() == '.txt') {
     stem = stem.substring(0, dot);
+  }
   stem = stem.replaceFirst(RegExp(r' \(\d+\)$'), ''); // our duplicate suffix
   final original = stem;
 
@@ -378,8 +380,8 @@ class RelinkCheck {
 /// Thrown by [BookStore.relinkBook] when the folder looks right but cannot be
 /// verified; callers ask the user and retry with `confirmUnverified: true`.
 class RelinkNeedsConfirmation extends StorageException {
-  const RelinkNeedsConfirmation(String message, {String? ref})
-      : super(StorageErrorKind.invalidData, message, ref: ref);
+  const RelinkNeedsConfirmation(String message, {super.ref})
+      : super(StorageErrorKind.invalidData, message);
 }
 
 /// What happened to the old copy after a verified relocation.
@@ -937,11 +939,12 @@ class BookStore {
   String? _coverPathFor(_Entry e) {
     final n = e.coverName;
     if (n == null) return null;
-    if (isSafRef(e.ref))
+    if (isSafRef(e.ref)) {
       return p.join(
         coverCacheRoot,
         '${e.book.id}${p.extension(n).toLowerCase()}',
       );
+    }
     return p.join(e.ref, n);
   }
 
@@ -1056,8 +1059,9 @@ class BookStore {
             ? (j[k] as String).trim()
             : null;
     DateTime? opened;
-    if (j['lastOpenedAt'] is String)
+    if (j['lastOpenedAt'] is String) {
       opened = DateTime.tryParse(j['lastOpenedAt'] as String);
+    }
     final cover = j['cover'] is Map ? j['cover'] as Map : const {};
     e.coverName = _safeCoverName(cover['imagePath']);
     e.book = e.book.copyWith(
@@ -1084,10 +1088,12 @@ class BookStore {
           : e.book.cover.colorValue,
     );
     e.fonts = FontSettings.fromJson(j['fontSettings']);
-    if (j['createdAt'] is String)
+    if (j['createdAt'] is String) {
       e.createdAt = DateTime.tryParse(j['createdAt'] as String);
-    if (j['modifiedAt'] is String)
+    }
+    if (j['modifiedAt'] is String) {
       e.modifiedAt = DateTime.tryParse(j['modifiedAt'] as String);
+    }
 
     final seenIds = <String>{};
     final seenFiles = <String>{};
@@ -2457,13 +2463,15 @@ class BookStore {
           try {
             await _saveMeta(e);
           } on StorageException catch (x) {
-            if (x.kind != StorageErrorKind.permissionDenied)
+            if (x.kind != StorageErrorKind.permissionDenied) {
               rethrow; // read-only source is fine
+            }
           }
         }
         final names = <String>[for (final pg in e.pages) pg.fileName];
-        if (await backend.stat(e.ref, metaFileName) != null)
+        if (await backend.stat(e.ref, metaFileName) != null) {
           names.add(metaFileName);
+        }
         final c = e.coverName;
         if (c != null && await backend.stat(e.ref, c) != null) names.add(c);
         return BookExportSnapshot(

@@ -87,8 +87,9 @@ class BookReaderView extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        if (controller.loading)
+        if (controller.loading) {
           return const Center(child: CircularProgressIndicator());
+        }
         if (controller.loadError != null) {
           return Center(
             child: Column(
@@ -170,8 +171,9 @@ class BookReaderView extends StatelessWidget {
       for (final anchor in [here + step, here - step]) {
         for (var i = 0; i < step; i++) {
           final b = c.bufferFor(anchor + i);
-          if (b != null && !b.loaded && b.error == null)
+          if (b != null && !b.loaded && b.error == null) {
             unawaited(c.ensureLoaded(anchor + i));
+          }
         }
       }
     });

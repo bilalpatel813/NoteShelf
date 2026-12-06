@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/book.dart';
 import '../models/book_design.dart';
@@ -254,7 +254,7 @@ class _CoverArtworkPainter extends CustomPainter {
         ..color = ink.withValues(alpha: .7)
         ..style = PaintingStyle.stroke
         ..strokeWidth = decoration == CoverDecoration.ornate ? 1.2 : .7;
-      final rect = const Rect.fromLTRB(19, 12, 93, 138);
+      const rect = Rect.fromLTRB(19, 12, 93, 138);
       canvas.drawRect(rect, border);
       if (decoration == CoverDecoration.ornate) {
         canvas.drawRect(rect.deflate(3), border..strokeWidth = .45);

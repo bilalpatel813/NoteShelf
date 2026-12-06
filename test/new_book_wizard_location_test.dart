@@ -6,7 +6,7 @@ import 'package:booknotes/core/theme/app_theme.dart';
 import 'package:booknotes/data/storage/storage_backend.dart';
 import 'package:booknotes/data/storage/t2_actions.dart';
 import 'package:booknotes/features/bookshelf/new_book_wizard.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Finder _k(String key) => find.byKey(ValueKey(key));

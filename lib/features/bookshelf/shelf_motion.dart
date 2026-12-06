@@ -12,7 +12,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Pulls a selected book slightly forward and up from the shelf, as if it were
 /// slid out by its spine, and eases it back when it is deselected.

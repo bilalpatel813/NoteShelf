@@ -1,0 +1,6 @@
+Analyzing NoteShelf...                                          
+
+   info • The parameter name 'o' doesn't match the name 'other' in the overridden method. Try changing the name to 'other' • lib/features/reader/reader_models.dart:120:27 • avoid_renaming_method_parameters
+   info • The parameter name 'o' doesn't match the name 'other' in the overridden method. Try changing the name to 'other' • lib/features/reader/reader_models.dart:153:27 • avoid_renaming_method_parameters
+
+2 issues found. (ran in 11.1s)

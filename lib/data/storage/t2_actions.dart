@@ -4,7 +4,7 @@
 /// (T3's openReader) that main.dart passes in.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/contracts/contracts.dart';
@@ -121,8 +121,9 @@ class T2Actions implements BookshelfActions {
   @override
   Future<void> importFolder(BuildContext context) async {
     final platform = _repo.platform;
-    if (platform == null)
+    if (platform == null) {
       throw StateError('TxtBookRepository has no StoragePlatform');
+    }
     String? ref;
     await _guarded(context, () async => ref = await platform.pickFolder());
     final picked = ref;
@@ -201,8 +202,9 @@ class T2Actions implements BookshelfActions {
     if (parent == null || !context.mounted) return;
     await _guarded(context, () async {
       await _repo.transfer.exportFolder(book.id, parent);
-      if (context.mounted)
+      if (context.mounted) {
         _snack(context, 'Exported "${book.title}" to a folder');
+      }
     });
   }
 

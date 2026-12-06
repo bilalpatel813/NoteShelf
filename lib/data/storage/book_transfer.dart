@@ -140,8 +140,9 @@ class BookTransfer {
           'Unsafe path in ZIP: ${f.name}',
         );
       }
-      if (segs.any((s) => s.startsWith('.') || s == '__MACOSX'))
+      if (segs.any((s) => s.startsWith('.') || s == '__MACOSX')) {
         continue; // hidden/metadata
+      }
       total += f.size;
       if (total > _maxZipBytes) {
         throw const StorageException(

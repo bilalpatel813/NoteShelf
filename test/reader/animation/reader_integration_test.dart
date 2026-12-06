@@ -5,7 +5,7 @@ import 'package:booknotes/data/storage/book_store.dart'
 import 'package:booknotes/features/reader/animation/page_turn_animator.dart';
 import 'package:booknotes/features/reader/reader_controller.dart';
 import 'package:booknotes/features/reader/reader_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Minimal in-memory ReaderStorage: [n] pages with text "text 1".."text n".
