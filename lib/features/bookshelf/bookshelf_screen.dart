@@ -538,14 +538,14 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
                 )
               : null,
           bottomNavigationBar: _animatedPanel(
-  single == null
-      ? const SizedBox(width: double.infinity)
-      : SelectedBookPanel(
-          key: ValueKey('panel:${single.id}'),
-          book: single,
-          actions: _panelActions(single),
-        ),
-),
+            single == null
+                ? const SizedBox(width: double.infinity)
+                : SelectedBookPanel(
+                    key: ValueKey('panel:${single.id}'),
+                    book: single,
+                    actions: _panelActions(single),
+                  ),
+          ),
           body: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -597,15 +597,16 @@ class _BookshelfScreenState extends ConsumerState<BookshelfScreen> {
   }
 
   Widget _animatedPanel(Widget child) {
-   if (MediaQuery.disableAnimationsOf(context)) return child;
+    if (MediaQuery.disableAnimationsOf(context)) return child;
 
-   return AnimatedSize(
-    duration: const Duration(milliseconds: 180),
-    curve: Curves.easeOutCubic,
-    alignment: Alignment.bottomCenter,
-    child: child,
-  );
-}
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.bottomCenter,
+      child: child,
+    );
+  }
+
   Widget _toolbar(ShelfState shelf, ShelfController ctrl, bool wide) {
     final onWall = Theme.of(context).colorScheme.onSurface;
     return Padding(
