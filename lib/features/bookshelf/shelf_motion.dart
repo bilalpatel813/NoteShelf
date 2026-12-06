@@ -207,7 +207,7 @@ class _ShelfAmbientLightState extends State<ShelfAmbientLight>
     if (!mounted || _reduce) return;
     _controller.forward(from: 0).whenComplete(() {
       if (!mounted) return;
-      _controller.value = 0;
+     // No reset needed; the next sweep starts with forward(from: 0).
       _schedule();
     });
   }

@@ -143,6 +143,7 @@ class _CoverDesignFormState extends State<CoverDesignForm> {
           if (widget.showTheme) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<BookTheme>(
+              isExpanded: true,
               initialValue: design.theme,
               decoration: const InputDecoration(labelText: 'Theme'),
               items: [
@@ -182,6 +183,7 @@ class _CoverDesignFormState extends State<CoverDesignForm> {
           ),
           DropdownButtonFormField<CoverIcon>(
             key: ValueKey(design.icon),
+            isExpanded: true,
             initialValue: design.icon,
             decoration: const InputDecoration(labelText: 'Icon'),
             items: [
@@ -194,6 +196,7 @@ class _CoverDesignFormState extends State<CoverDesignForm> {
           ),
           DropdownButtonFormField<CoverDecoration>(
             key: ValueKey(design.decoration),
+            isExpanded: true,
             initialValue: design.decoration,
             decoration: const InputDecoration(labelText: 'Border / decoration'),
             items: [
@@ -206,6 +209,7 @@ class _CoverDesignFormState extends State<CoverDesignForm> {
           ),
           DropdownButtonFormField<BookTexture>(
             key: ValueKey(design.texture),
+            isExpanded: true,
             initialValue: design.texture,
             decoration: const InputDecoration(labelText: 'Texture'),
             items: [
