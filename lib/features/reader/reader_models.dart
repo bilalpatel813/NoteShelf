@@ -150,8 +150,8 @@ class Spread {
   List<int> get pages => [left, if (right != null) right!];
 
   @override
-  bool operator ==(Object o) =>
-      o is Spread && o.left == left && o.right == right;
+  bool operator ==(Object other) =>
+      other is Spread && other.left == left && other.right == right;
   @override
   int get hashCode => Object.hash(left, right);
   @override
