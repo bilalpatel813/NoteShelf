@@ -1,3 +1,6 @@
 # flutter_lints is already a dev dependency (pubspec.yaml) but was never
 # activated because the repo had no analysis_options.yaml.
+analyzer:
+  exclude:
+    - build/**
 include: package:flutter_lints/flutter.yaml
