@@ -117,15 +117,15 @@ class TypographySettings {
       );
 
   @override
-  bool operator ==(Object o) =>
-      o is TypographySettings &&
-      o.family == family &&
-      o.size == size &&
-      o.weight == weight &&
-      o.lineHeight == lineHeight &&
-      o.paragraphSpacing == paragraphSpacing &&
-      o.align == align &&
-      o.color == color;
+  bool operator ==(Object other) =>
+      other is TypographySettings &&
+      other.family == family &&
+      other.size == size &&
+      other.weight == weight &&
+      other.lineHeight == lineHeight &&
+      other.paragraphSpacing == paragraphSpacing &&
+      other.align == align &&
+      other.color == color;
 
   @override
   int get hashCode => Object.hash(
