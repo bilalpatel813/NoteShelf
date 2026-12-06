@@ -1,59 +1,79 @@
 name: CI
 
+# Runs on every push to main / phase branches and on every pull request, so a
+# change is verified before it is merged (the previous workflow_run trigger only
+# fired for main, so PRs and feature branches were never tested).
 on:
-  workflow_run:
-    workflows: ["Auto Format Dart"]
-    types: [completed]
-    branches: [main]
-
+  push:
+    branches: [main, "phase-*", "t5/**"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read # workflow_run's default-branch checkout needs Actions read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+  JAVA_VERSION: "17"
 
 jobs:
-  test:
-    if: github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch'
+  quality:
+    name: Format, analyze, test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      # Test the commit that triggered the run (the format commit), not
-      # whatever main points at now. A plain checkout on workflow_run would
-      # take the default branch's latest commit.
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.50.1"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
+      - run: flutter --version
       - run: flutter pub get
-      # Auto Format Dart commits formatted sources. Format once more here so a
-      # formatter-version discrepancy cannot prevent analysis/tests from running.
-      - name: Format Dart files
-        run: dart format lib test
-      - run: flutter analyze --no-fatal-infos
-      - run: flutter test
+      # Verify only. This job must fail when files are unformatted; it never
+      # rewrites them. The code base is formatted with the Dart 3.3 style
+      # (pubspec sdk lower bound), so the language version is pinned explicitly
+      # so the result does not depend on whether .dart_tool exists.
+      # Fix locally with:  dart format --language-version=3.3 lib test
+      - name: Verify formatting
+        run: dart format --language-version=3.3 --output=none --set-exit-if-changed lib test
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+      - name: Test (unit, widget, integration under test/)
+        run: flutter test --reporter expanded
 
   android:
-    needs: test
+    name: Android debug + release APK
+    needs: quality
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: ${{ env.JAVA_VERSION }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.50.1"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
-      # Generate the Android runner and enforce compileSdk 36 before resolving
-      # plugins/building. This is required by AndroidX dependencies used by
-      # file_picker in the locked dependency graph.
-      - name: Generate Android runner + SAF plugin (+ signing if secrets exist)
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'tool/setup_platforms.sh') }}
+          restore-keys: gradle-${{ runner.os }}-
+      # Generates android/, installs the SAF plugin, forces compileSdk 36 and
+      # configures signing only when all four secrets exist (never printed).
+      # Secrets are only available to non-fork runs; forks build debug-signed.
+      - name: Generate Android runner + SAF plugin
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -68,28 +88,48 @@ jobs:
             echo "Expected Android app compileSdk 36 after platform setup" >&2
             exit 1
           }
-      - run: flutter build apk --release
+      - name: Build debug APK
+        run: flutter build apk --debug
+      - name: Build release APK
+        run: flutter build apk --release
+      - name: Verify APK artifacts exist and are non-empty
+        shell: bash
+        run: |
+          for f in build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/app-release.apk; do
+            test -s "$f" || { echo "Missing or empty: $f" >&2; exit 1; }
+            ls -l "$f"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: noteshelf-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            build/app/outputs/flutter-apk/app-debug.apk
+            build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
 
   windows:
-    needs: test
+    name: Windows release build
+    needs: quality
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.50.1"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
       - name: Generate Windows runner
         shell: bash
         run: flutter create --platforms=windows --project-name booknotes --org com.booknotes .
       - run: flutter pub get
       - run: flutter build windows --release
+      - name: Verify executable exists
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build/windows/x64/runner/Release -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw "No .exe produced in build/windows/x64/runner/Release" }
+          Write-Host "Built $($exe.Name) ($($exe.Length) bytes)"
       - name: Zip the complete release folder
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath NoteShelf-windows.zip
@@ -97,3 +137,4 @@ jobs:
         with:
           name: noteshelf-windows
           path: NoteShelf-windows.zip
+          if-no-files-found: error

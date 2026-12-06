@@ -3,7 +3,7 @@
 > **Verification status:** this phase was written in a sandbox with no
 > Flutter/Dart SDK (the SDK hosts are unreachable there). The code parses
 > (tree-sitter syntax check) but **has not been compiled, formatted, analysed or
-> run**. Run `dart format .`, `flutter analyze` and `flutter test` before
+> run**. Run `dart format --language-version=3.3 lib test`, `flutter analyze` and `flutter test` before
 > relying on it. See "Testing" below.
 
 ## Layout (unchanged)

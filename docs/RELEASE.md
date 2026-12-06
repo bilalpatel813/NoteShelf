@@ -17,7 +17,7 @@ flutter create --platforms=windows --project-name booknotes --org com.booknotes 
 flutter pub get
 flutter build windows --release  # build/windows/x64/runner/Release/ (ship the WHOLE folder)
 ```
-Checks: `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze`, `flutter test`.
+Checks: `dart format --language-version=3.3 --output=none --set-exit-if-changed lib test`, `flutter analyze`, `flutter test`.
 
 ## Android signing
 Create a keystore once (`keytool -genkeypair -v -keystore release.jks -alias noteshelf -keyalg RSA -keysize 2048 -validity 10000`) and keep it private. Add GitHub repository secrets:
